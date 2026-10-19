@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.2.0] - 2026-10-15
+
+### Added
+- `7984-SILENT` (critical): ERC-7984 confidential-token deposits credited with the requested amount instead of the amount `confidentialTransferFrom` returns. ERC-7984 transfers move zero instead of reverting when the sender lacks funds (see OpenZeppelin's Token Operations FHE audit).
+- `4626-ORACLE` (high): a vault's live exchange rate (`convertToAssets`, `previewRedeem`, `pricePerShare`, …) used as a price without a cap or bound (see OpenZeppelin, "ERC-4626 tokens in DeFi: exchange rate manipulation risks").
+- Fixtures for both rules, with corrected versions and a slippage-check router that must not be reported.
+
+### Fixed
+- SARIF output reported the tool version as 0.1.0; it now carries the real version.
+
+## [1.1.0] - 2026-10-15
+
+### Added
+- ERC-7540 rules: `7540-AUTH` (critical; requests and claims acting for another account without authorisation) and `7540-PREVIEW` (asynchronous flows whose previews do not revert).
+- Guards are followed across functions: modifiers and internal/private helpers up to three calls deep, with argument binding; custom reentrancy-lock modifiers are recognised.
+- `vaultlint invariants --async`: Foundry property suites for ERC-7540 asynchronous-redeem vaults.
+- Biome lint and format, coverage gates, CycloneDX SBOM, CI on Node 20/22/24, CodeQL, OpenSSF Scorecard, Dependabot, npm release with trusted publishing and provenance.
+
+### Fixed
+- Eight false positives on correctly guarded code whose checks live in modifiers or helpers.
+
+## [1.0.0] - 2026-10-14
+
+### Added
+- First release: fhEVM and ERC-4626 rules on the typed solc AST, SARIF output, GitHub Action, ERC-4626 Foundry property-suite generator.
+
+[Unreleased]: ../../compare/v1.2.0...HEAD
+[1.2.0]: ../../compare/v1.1.0...v1.2.0
+[1.1.0]: ../../compare/v1.0.0...v1.1.0
+[1.0.0]: ../../releases/tag/v1.0.0
