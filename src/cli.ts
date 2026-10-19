@@ -1,0 +1,115 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve, sep } from 'node:path';
+import { parseArgs } from 'node:util';
+import { compile } from './compile';
+import { audit, RULES, type Severity } from './detectors';
+import { asyncInvariantSuite } from './async-invariants';
+import { invariantSuite } from './invariants';
+import { toJson, toSarif, toText } from './report';
+
+const USAGE = `vaultlint: defensive checks for confidential (fhEVM) and ERC-4626 vaults
+
+  vaultlint audit <file.sol>... [--include node_modules] [--remap prefix=path]
+                  [--format text|json|sarif] [--out report] [--fail-on high]
+  vaultlint invariants --vault MyVault --import ../src/MyVault.sol [--decimals 18] [--max-loss-bps 100] [--out test/MyVault.t.sol]
+  vaultlint invariants --async --vault MyVault --import ../src/MyVault.sol --fulfill "v.fulfillRedeem(controller, assets);" [--deploy "new MyVault(asset_, address(this))"]
+  vaultlint rules
+  vaultlint --version
+`;
+
+declare const __VERSION__: string | undefined;
+
+function main(argv: string[]): number {
+  const [command, ...rest] = argv;
+  if (command === '--version' || command === '-v') {
+    console.log(typeof __VERSION__ === 'string' ? __VERSION__ : 'dev');
+    return 0;
+  }
+  if (command === '--help' || command === '-h' || command === 'help') {
+    console.log(USAGE);
+    return 0;
+  }
+  if (command === 'rules') {
+    for (const r of RULES) console.log(`${r.id.padEnd(24)} ${r.severity.padEnd(8)} ${r.title}`);
+    return 0;
+  }
+  if (command === 'audit') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        include: { type: 'string', multiple: true, default: ['node_modules', 'lib'] },
+        remap: { type: 'string', multiple: true, default: [] },
+        format: { type: 'string', default: 'text' },
+        out: { type: 'string' },
+        'fail-on': { type: 'string', default: 'high' },
+      },
+    });
+    if (!positionals.length) {
+      console.error(USAGE);
+      return 2;
+    }
+    const remappings = Object.fromEntries(values.remap!.map((r) => r.split('=') as [string, string]));
+    const result = compile(positionals, { includePaths: values.include, remappings });
+    if (result.errors.length) {
+      console.error(`Compilation failed (${result.compiler}):\n${result.errors.join('\n')}`);
+      return 2;
+    }
+    const keys = positionals.map((p) => relative(process.cwd(), resolve(p)).split(sep).join('/'));
+    const findings = audit(result, keys);
+    const out =
+      values.format === 'json'
+        ? toJson(findings)
+        : values.format === 'sarif'
+          ? toSarif(findings, typeof __VERSION__ === 'string' ? __VERSION__ : undefined)
+          : toText(findings);
+    if (values.out) writeFileSync(values.out, out);
+    else process.stdout.write(out);
+    const order: Severity[] = ['critical', 'high', 'medium', 'low'];
+    const threshold = order.indexOf(values['fail-on'] as Severity);
+    return threshold >= 0 && findings.some((f) => order.indexOf(f.severity) <= threshold) ? 1 : 0;
+  }
+  if (command === 'invariants') {
+    const { values } = parseArgs({
+      args: rest,
+      options: {
+        vault: { type: 'string' },
+        import: { type: 'string' },
+        decimals: { type: 'string', default: '18' },
+        'max-loss-bps': { type: 'string', default: '100' },
+        out: { type: 'string' },
+        async: { type: 'boolean', default: false },
+        deploy: { type: 'string' },
+        fulfill: { type: 'string' },
+      },
+    });
+    if (!values.vault || !values.import) {
+      console.error(USAGE);
+      return 2;
+    }
+    const suite = values.async
+      ? asyncInvariantSuite({
+          vault: values.vault,
+          importPath: values.import,
+          deploy: values.deploy,
+          fulfill: values.fulfill,
+          assetDecimals: Number(values.decimals),
+        })
+      : invariantSuite({
+          vault: values.vault,
+          importPath: values.import,
+          assetDecimals: Number(values.decimals),
+          maxLossBps: Number(values['max-loss-bps']),
+        });
+    if (values.out) {
+      mkdirSync(dirname(values.out), { recursive: true });
+      writeFileSync(values.out, suite);
+      console.error(`Wrote ${values.out}`);
+    } else process.stdout.write(suite);
+    return 0;
+  }
+  console.error(USAGE);
+  return command ? 2 : 0;
+}
+
+process.exitCode = main(process.argv.slice(2));
