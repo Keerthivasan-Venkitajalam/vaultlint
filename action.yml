@@ -1,0 +1,61 @@
+name: vaultlint
+description: Defensive static checks for confidential (fhEVM), ERC-4626 and ERC-7540 vaults, reported to GitHub code scanning.
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  files:
+    description: Solidity files to check (space-separated; shell globs allowed).
+    required: true
+  include:
+    description: Import search paths (space-separated).
+    default: node_modules lib
+  fail-on:
+    description: Fail the job on findings at or above this severity (critical, high, medium, low, none).
+    default: high
+  upload-sarif:
+    description: Upload results to GitHub code scanning (needs `security-events: write`).
+    default: 'true'
+  version:
+    description: vaultlint version from npm.
+    default: '1'
+
+outputs:
+  sarif:
+    description: Path of the SARIF report.
+    value: ${{ steps.audit.outputs.sarif }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22
+    - id: audit
+      shell: bash
+      env:
+        FILES: ${{ inputs.files }}
+        INCLUDE: ${{ inputs.include }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        set +e
+        includes=()
+        for p in $INCLUDE; do includes+=(--include "$p"); done
+        # shellcheck disable=SC2086  # FILES is intentionally word-split and globbed
+        npx --yes "vaultlint@$VERSION" audit $FILES "${includes[@]}" --format sarif --out vaultlint.sarif --fail-on "$FAIL_ON"
+        code=$?
+        npx --yes "vaultlint@$VERSION" audit $FILES "${includes[@]}" --fail-on none || true
+        echo "sarif=vaultlint.sarif" >> "$GITHUB_OUTPUT"
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+    - if: always() && inputs.upload-sarif == 'true' && hashFiles('vaultlint.sarif') != ''
+      uses: github/codeql-action/upload-sarif@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
+      with:
+        sarif_file: vaultlint.sarif
+        category: vaultlint
+    - if: steps.audit.outputs.code != '0'
+      shell: bash
+      run: |
+        echo "::error::vaultlint found issues at or above '${{ inputs.fail-on }}' (exit code ${{ steps.audit.outputs.code }})"
+        exit 1
