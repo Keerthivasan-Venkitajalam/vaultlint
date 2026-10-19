@@ -1,0 +1,625 @@
+import { collect, isEncrypted, offsetOf, referencedIds, rootDeclaration, text, typeOf, walk, type Node } from './ast';
+import { lineOf, type CompileResult, type CompiledSource } from './compile';
+
+export type Severity = 'critical' | 'high' | 'medium' | 'low';
+
+export interface Rule {
+  id: string;
+  severity: Severity;
+  title: string;
+  help: string;
+}
+
+export interface Finding {
+  rule: string;
+  severity: Severity;
+  title: string;
+  message: string;
+  file: string;
+  line: number;
+  contract: string;
+  function?: string;
+}
+
+export const RULES: Rule[] = [
+  {
+    id: 'FHE-HANDLE-AUTH',
+    severity: 'high',
+    title: 'Encrypted handle accepted without an ACL check',
+    help: 'A public function takes an encrypted handle (euint*/ebool/eaddress) from the caller and uses it without FHE.isSenderAllowed(handle). Any caller can pass a ciphertext that belongs to someone else. Take externalEuint* + proof and call FHE.fromExternal, or require FHE.isSenderAllowed(handle).',
+  },
+  {
+    id: 'FHE-ALLOW-THIS',
+    severity: 'medium',
+    title: 'Encrypted state written without FHE.allowThis',
+    help: 'A new ciphertext is stored in contract state but the contract is not granted access to it, so later transactions cannot compute on it. Call FHE.allowThis(value) after every encrypted state write.',
+  },
+  {
+    id: 'FHE-ACL-GRANT',
+    severity: 'high',
+    title: "Caller can grant access to another holder's ciphertext",
+    help: 'FHE.allow gives a caller-chosen account access to a ciphertext that does not belong to the caller (not keyed by msg.sender or by that same account), with no access control. That discloses balances. Only let holders share their own values, or restrict the function.',
+  },
+  {
+    id: 'FHE-UNDERFLOW',
+    severity: 'high',
+    title: 'Encrypted subtraction without an underflow guard',
+    help: 'FHE.sub wraps around silently instead of reverting. Compare first and select a safe amount: amount = FHE.select(FHE.le(x, balance), x, FHE.asEuint64(0)).',
+  },
+  {
+    id: 'FHE-OVERFLOW',
+    severity: 'medium',
+    title: 'Caller-controlled encrypted addition stored without an overflow guard',
+    help: 'FHE.add/FHE.mul wrap around silently. When an operand comes from the caller, guard the result: sum = FHE.add(a, b); a = FHE.select(FHE.ge(sum, a), sum, a).',
+  },
+  {
+    id: 'FHE-DECRYPT-UNVERIFIED',
+    severity: 'critical',
+    title: 'Decryption result used without proof verification',
+    help: 'A function decodes caller-supplied cleartexts without FHE.checkSignatures. Anyone can submit any value. Verify the KMS proof for the expected handles before using the cleartexts.',
+  },
+  {
+    id: 'FHE-DECRYPT-HANDLES',
+    severity: 'high',
+    title: 'Decryption proof verified for caller-chosen handles',
+    help: "FHE.checkSignatures is called with a handle list supplied by the caller, so a valid proof for an unrelated (e.g. the caller's own) ciphertext is accepted. Build the handle list from handles stored by the contract.",
+  },
+  {
+    id: 'FHE-DECRYPT-REPLAY',
+    severity: 'medium',
+    title: 'Verified decryption can be applied more than once',
+    help: 'Decryption proofs stay valid, and this function neither checks nor clears a pending-request flag. The same result can be submitted repeatedly. Track pending requests in state and clear them when consumed.',
+  },
+  {
+    id: '4626-DONATION',
+    severity: 'high',
+    title: 'Share price follows the raw token balance',
+    help: 'totalAssets() returns asset.balanceOf(address(this)), so a direct transfer to the vault changes the share price. Combined with an empty vault this enables the first-depositor inflation attack. Track deposited assets internally, or use virtual shares (_decimalsOffset) and seed the vault.',
+  },
+  {
+    id: '4626-OFFSET',
+    severity: 'medium',
+    title: 'No virtual-share offset (inflation attack mitigation)',
+    help: 'The vault inherits OpenZeppelin ERC4626 with the default _decimalsOffset() of 0. Override it (e.g. return 6) so an inflation attack costs the attacker far more than it can take from depositors.',
+  },
+  {
+    id: '4626-ROUNDING',
+    severity: 'medium',
+    title: "ERC-4626 conversion rounds in the user's favour",
+    help: 'EIP-4626 requires rounding against the user: previewMint/mint and previewWithdraw/withdraw round up; previewDeposit/deposit, previewRedeem/redeem and convertTo* round down.',
+  },
+  {
+    id: 'ERC20-UNCHECKED',
+    severity: 'medium',
+    title: 'ERC-20 call return value ignored',
+    help: 'Some tokens return false instead of reverting, and some (e.g. USDT) return nothing. Use SafeERC20 (safeTransfer, safeTransferFrom, forceApprove).',
+  },
+  {
+    id: '7540-AUTH',
+    severity: 'critical',
+    title: 'ERC-7540 request or claim acts for an account without authorisation',
+    help: "requestDeposit/requestRedeem take assets or shares from `owner`, and asynchronous claims (deposit/mint/withdraw/redeem with a `controller`) pay out a controller's claim. ERC-7540 requires msg.sender to be that account or an approved operator: require(owner == msg.sender || isOperator[owner][msg.sender]) (for redeem requests, an ERC-20 allowance via _spendAllowance also works). Without it, anyone can redeem or claim other users' positions.",
+  },
+  {
+    id: '7540-PREVIEW',
+    severity: 'medium',
+    title: 'ERC-7540 asynchronous flow has a preview function that does not revert',
+    help: 'For an asynchronous redeem (requestRedeem), previewRedeem and previewWithdraw MUST revert; for an asynchronous deposit (requestDeposit), previewDeposit and previewMint MUST revert. Integrators otherwise treat the preview as a synchronous quote.',
+  },
+  {
+    id: '7984-SILENT',
+    severity: 'critical',
+    title: 'ERC-7984 transfer result ignored: accounting uses the requested amount',
+    help: 'ERC-7984 confidential transfers do not revert when the sender lacks funds: they move zero and return the encrypted amount actually transferred. Crediting deposits with the requested amount lets anyone mint balances for free. Use the returned handle: euint64 sent = token.confidentialTransferFrom(from, address(this), amount); then credit `sent`.',
+  },
+  {
+    id: '4626-ORACLE',
+    severity: 'high',
+    title: 'ERC-4626 exchange rate used as a price',
+    help: "convertToAssets/previewRedeem/pricePerShare report the vault's live rate, which a direct donation to the vault (or a manipulated underlying) moves within one transaction. Pricing collateral with it enables inflation-based borrowing and liquidation attacks. Cap or rate-limit the rate (e.g. allow at most x% growth per update), use a time-weighted value, or price the underlying with an independent oracle.",
+  },
+  {
+    id: 'REENTRANCY',
+    severity: 'medium',
+    title: 'State updated after sending value',
+    help: 'A low-level call or Ether transfer happens before state is updated and the function has no nonReentrant guard. Update state first (checks-effects-interactions) or add ReentrancyGuard.',
+  },
+];
+
+const RULE = Object.fromEntries(RULES.map((r) => [r.id, r]));
+const CEIL = new Set(['Ceil', 'Expand']);
+const FLOOR = new Set(['Floor', 'Trunc']);
+const ROUND_UP_FNS = new Set(['previewMint', 'mint', 'previewWithdraw', 'withdraw']);
+const ROUND_DOWN_FNS = new Set(['previewDeposit', 'deposit', 'previewRedeem', 'redeem', 'convertToShares', 'convertToAssets']);
+
+interface Ctx {
+  src: CompiledSource;
+  contract: Node;
+  fn: Node;
+  stateVars: Map<number, Node>;
+  fheName: (call: Node) => string | undefined;
+  add: (rule: string, at: Node, message?: string) => void;
+  /** The function body plus the modifiers and internal helpers that run with it. */
+  scopes: Scope[];
+  /** Source text of any node, whichever file it is in. */
+  nodeText: (n: Node) => string;
+}
+
+/**
+ * A body that runs as part of a function. `names` maps the body's parameter
+ * names to the caller's argument text, `alias` maps its parameter ids to the
+ * analysed function's own declarations they are bound to.
+ */
+interface Scope {
+  body: Node;
+  names: Map<string, string>;
+  alias: Map<number, number>;
+}
+
+const MAX_DEPTH = 3;
+
+/** The function's own body, its modifiers, and internal/private functions it calls (transitively), with argument bindings. */
+function expand(fn: Node, byId: Map<number, Node>, nodeText: (n: Node) => string): Scope[] {
+  const root: Scope = { body: fn.body, names: new Map(), alias: new Map() };
+  const out = [root];
+  const seen = new Set<string>();
+  const enter = (callee: Node | undefined, args: Node[], parent: Scope, depth: number) => {
+    if (!callee?.body || depth > MAX_DEPTH) return;
+    const key = `${callee.id}|${args.map(nodeText).join(',')}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const names = new Map<string, string>();
+    const alias = new Map<number, number>();
+    (callee.parameters?.parameters ?? []).forEach((p: Node, i: number) => {
+      const a = args[i];
+      if (!a) return;
+      let t = nodeText(a);
+      for (const [n, v] of parent.names) t = t.replace(new RegExp(`\\b${n}\\b`, 'g'), v);
+      names.set(p.name, t);
+      for (const id of referencedIds(a)) alias.set(p.id, parent.alias.get(id) ?? id);
+    });
+    const scope = { body: callee.body, names, alias };
+    out.push(scope);
+    scan(scope, depth + 1);
+  };
+  const scan = (scope: Scope, depth: number) => {
+    for (const c of collect(scope.body, (n) => n.nodeType === 'FunctionCall' && n.expression?.nodeType === 'Identifier')) {
+      const d = byId.get(c.expression.referencedDeclaration);
+      if (d?.nodeType === 'FunctionDefinition' && (d.visibility === 'internal' || d.visibility === 'private')) enter(d, c.arguments ?? [], scope, depth);
+    }
+  };
+  for (const m of fn.modifiers ?? []) {
+    const d = byId.get(m.modifierName?.referencedDeclaration);
+    if (d?.nodeType === 'ModifierDefinition') enter(d, m.arguments ?? [], root, 1);
+  }
+  scan(root, 1);
+  return out;
+}
+
+/** Text of a node with a scope's parameter names replaced by the caller's arguments. */
+const bound = (scope: Scope, t: string) => {
+  for (const [n, v] of scope.names) t = t.replace(new RegExp(`\\b${n}\\b`, 'g'), v);
+  return t;
+};
+
+/** True if `id` is the declaration `target`, directly or through a helper's parameter binding. */
+const refersTo = (scopes: Scope[], id: number, target: number) => id === target || scopes.some((s) => s.alias.get(id) === target);
+
+/** Runs every detector over the contracts defined in `targetFiles`. */
+export function audit(result: CompileResult, targetFiles: string[]): Finding[] {
+  const findings: Finding[] = [];
+  const byId = new Map<number, Node>();
+  for (const s of Object.values(result.sources)) walk(s.ast, (n) => byId.set(n.id, n));
+  // Source text by solc file index, so helpers in other files read correctly.
+  const contentByIndex = new Map<string, string>();
+  for (const s of Object.values(result.sources)) contentByIndex.set(String(s.ast.src).split(':')[2], s.content);
+  const nodeText = (n: Node) => {
+    const [start, len, file] = n.src.split(':');
+    return (contentByIndex.get(file) ?? '').slice(Number(start), Number(start) + Number(len));
+  };
+
+  // Functions of the fhEVM FHE library, so calls are recognised however they are written.
+  const fheFns = new Map<number, string>();
+  for (const s of Object.values(result.sources)) {
+    for (const lib of collect(s.ast, (n) => n.nodeType === 'ContractDefinition' && n.name === 'FHE' && n.contractKind === 'library')) {
+      for (const f of lib.nodes) if (f.nodeType === 'FunctionDefinition') fheFns.set(f.id, f.name);
+    }
+  }
+  const fheName = (call: Node) => {
+    if (call.nodeType !== 'FunctionCall') return undefined;
+    const ref = call.expression?.referencedDeclaration;
+    return typeof ref === 'number' ? fheFns.get(ref) : undefined;
+  };
+
+  for (const file of targetFiles) {
+    const src = result.sources[file];
+    if (!src) continue;
+    for (const contract of collect(src.ast, (n) => n.nodeType === 'ContractDefinition' && n.contractKind === 'contract')) {
+      const bases = (contract.linearizedBaseContracts as number[]).map((id) => byId.get(id)).filter(Boolean) as Node[];
+      const stateVars = new Map<number, Node>();
+      for (const b of bases) for (const v of b.nodes) if (v.nodeType === 'VariableDeclaration' && v.stateVariable) stateVars.set(v.id, v);
+
+      const report = (rule: string, at: Node, fn?: Node, message?: string) =>
+        findings.push({
+          rule,
+          severity: RULE[rule].severity,
+          title: RULE[rule].title,
+          message: message ?? RULE[rule].title,
+          file,
+          line: lineOf(src, at.src),
+          contract: contract.name,
+          function: fn?.name || fn?.kind,
+        });
+
+      checkErc4626(src, contract, bases, report);
+      checkAsyncPreview(contract, bases, report, nodeText);
+
+      for (const fn of contract.nodes as Node[]) {
+        if (fn.nodeType !== 'FunctionDefinition' || !fn.body) continue;
+        const scopes = expand(fn, byId, nodeText);
+        const ctx: Ctx = { src, contract, fn, stateVars, fheName, scopes, nodeText, add: (rule, at, message) => report(rule, at, fn, message) };
+        checkHandleAuth(ctx);
+        checkAllowThis(ctx);
+        checkAclGrant(ctx);
+        checkArithmetic(ctx);
+        checkDecryption(ctx);
+        checkRounding(ctx);
+        checkErc20(ctx);
+        checkReentrancy(ctx, byId);
+        checkAsyncAuth(ctx);
+        check7984(ctx);
+        checkRateOracle(ctx);
+      }
+    }
+  }
+  const order: Severity[] = ['critical', 'high', 'medium', 'low'];
+  return findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+const isPublic = (fn: Node) => fn.visibility === 'public' || fn.visibility === 'external';
+const params = (fn: Node): Node[] => fn.parameters?.parameters ?? [];
+const calls = (n: Node) => collect(n, (x) => x.nodeType === 'FunctionCall');
+
+function checkHandleAuth({ fn, fheName, scopes, add }: Ctx) {
+  if (!isPublic(fn)) return;
+  for (const p of params(fn)) {
+    if (!isEncrypted(typeOf(p))) continue;
+    const used = collect(fn.body, (n) => n.nodeType === 'Identifier' && n.referencedDeclaration === p.id).length > 0;
+    if (!used) continue;
+    const checked = scopes.some((s) =>
+      calls(s.body).some((c) => {
+        const name = fheName(c);
+        const ref = c.arguments[0]?.referencedDeclaration;
+        return (name === 'isSenderAllowed' || name === 'isAllowed') && typeof ref === 'number' && refersTo(scopes, ref, p.id);
+      }),
+    );
+    if (!checked) add('FHE-HANDLE-AUTH', p, `Parameter "${p.name}" (${typeOf(p)}) is used without FHE.isSenderAllowed(${p.name}).`);
+  }
+}
+
+function checkAllowThis({ src, fn, stateVars, fheName, scopes, nodeText, add }: Ctx) {
+  const allowed = new Set<string>();
+  for (const s of scopes) {
+    for (const c of calls(s.body)) {
+      const name = fheName(c);
+      if (name === 'allowThis' && c.arguments[0]) allowed.add(bound(s, nodeText(c.arguments[0])));
+      if (name === 'allow' && c.arguments[1] && /^address\(this\)$/.test(nodeText(c.arguments[1]))) allowed.add(bound(s, nodeText(c.arguments[0])));
+    }
+  }
+  for (const a of collect(fn.body, (n) => n.nodeType === 'Assignment')) {
+    const root = rootDeclaration(a.leftHandSide);
+    if (root === undefined || !stateVars.has(root) || !isEncrypted(typeOf(a.leftHandSide))) continue;
+    const lhs = text(src.content, a.leftHandSide);
+    const rhs = text(src.content, a.rightHandSide);
+    if (!allowed.has(lhs) && !allowed.has(rhs)) add('FHE-ALLOW-THIS', a, `"${lhs}" is assigned a new ciphertext without FHE.allowThis(${lhs}).`);
+  }
+}
+
+function checkAclGrant({ src, fn, stateVars, fheName, add }: Ctx) {
+  if (!isPublic(fn) || (fn.modifiers ?? []).length) return;
+  const paramIds = new Set(params(fn).map((p) => p.id));
+  for (const c of calls(fn.body)) {
+    if (fheName(c) !== 'allow' || c.arguments.length < 2) continue;
+    const [value, account] = c.arguments as Node[];
+    const accountRefs = referencedIds(account);
+    if (![...accountRefs].some((id) => paramIds.has(id))) continue;
+    const root = rootDeclaration(value);
+    if (root === undefined || !stateVars.has(root)) continue;
+    const valueText = text(src.content, value);
+    const ownedByCaller = valueText.includes('msg.sender');
+    const ownedByGrantee = [...referencedIds(value)].some((id) => accountRefs.has(id) && id !== root);
+    if (!ownedByCaller && !ownedByGrantee)
+      add('FHE-ACL-GRANT', c, `FHE.allow(${valueText}, ${text(src.content, account)}) lets the caller choose who can read another holder's ciphertext.`);
+  }
+}
+
+function checkArithmetic({ src, fn, stateVars, fheName, add }: Ctx) {
+  // Provenance of operands: locals assigned from FHE.select, and caller-supplied
+  // ciphertexts (encrypted parameters and FHE.fromExternal results). An address
+  // parameter that merely indexes a mapping is not caller-controlled arithmetic.
+  const fromSelect = new Set<number>();
+  const fromCaller = new Set<number>(
+    params(fn)
+      .filter((p) => isEncrypted(typeOf(p)))
+      .map((p) => p.id),
+  );
+  for (const d of collect(fn.body, (n) => n.nodeType === 'VariableDeclarationStatement')) {
+    const init = d.initialValue as Node | undefined;
+    const name = init && fheName(init);
+    for (const decl of d.declarations ?? []) {
+      if (!decl) continue;
+      if (name === 'select') fromSelect.add(decl.id);
+      if (name === 'fromExternal') fromCaller.add(decl.id);
+    }
+  }
+  const compared = calls(fn.body)
+    .filter((c) => ['le', 'lt', 'ge', 'gt'].includes(fheName(c) ?? ''))
+    .flatMap((c) => (c.arguments as Node[]).map((a) => text(src.content, a)));
+
+  for (const a of collect(fn.body, (n) => n.nodeType === 'Assignment')) {
+    const root = rootDeclaration(a.leftHandSide);
+    if (root === undefined || !stateVars.has(root)) continue;
+    const rhs = a.rightHandSide as Node;
+    const op = fheName(rhs);
+    if (!op) continue;
+    const [x, y] = rhs.arguments as Node[];
+    const yIds = y ? referencedIds(y) : new Set<number>();
+    if (op === 'sub') {
+      const guarded = [...yIds].some((id) => fromSelect.has(id)) || compared.includes(text(src.content, y));
+      if (!guarded) add('FHE-UNDERFLOW', rhs, `FHE.sub(${text(src.content, x)}, ${text(src.content, y)}) can wrap around below zero.`);
+    } else if (op === 'add' || op === 'mul') {
+      const callerControlled = [x, y].some((arg) => arg?.nodeType === 'Identifier' && fromCaller.has(arg.referencedDeclaration));
+      if (callerControlled)
+        add('FHE-OVERFLOW', rhs, `FHE.${op} with a caller-controlled operand is stored in "${text(src.content, a.leftHandSide)}" without an overflow guard.`);
+    }
+  }
+}
+
+function checkDecryption({ src, fn, stateVars, fheName, scopes, add }: Ctx) {
+  const bytesParams = params(fn).filter((p) => /^bytes( calldata| memory)?$/.test(typeOf(p)));
+  const bytesIds = new Set(bytesParams.map((p) => p.id));
+  const verifies = calls(fn.body).filter((c) => fheName(c) === 'checkSignatures');
+  const decodes = calls(fn.body).filter(
+    (c) =>
+      c.expression?.nodeType === 'MemberAccess' &&
+      c.expression.memberName === 'decode' &&
+      text(src.content, c.expression.expression) === 'abi' &&
+      c.arguments[0]?.nodeType === 'Identifier' &&
+      bytesIds.has(c.arguments[0].referencedDeclaration),
+  );
+  if (decodes.length && !verifies.length)
+    add('FHE-DECRYPT-UNVERIFIED', decodes[0], `Cleartexts in "${text(src.content, decodes[0].arguments[0])}" are decoded without FHE.checkSignatures.`);
+
+  const paramIds = new Set(params(fn).map((p) => p.id));
+  for (const v of verifies) {
+    const handles = v.arguments[0] as Node | undefined;
+    if (handles && [...referencedIds(handles)].some((id) => paramIds.has(id)))
+      add('FHE-DECRYPT-HANDLES', v, `FHE.checkSignatures verifies "${text(src.content, handles)}", which the caller supplies.`);
+  }
+  if (verifies.length) {
+    // Replay protection = the function reads or clears a pending flag in state.
+    const statefulGuard = scopes.some(
+      (s) =>
+        collect(s.body, (n) => n.nodeType === 'UnaryOperation' && n.operator === 'delete' && stateVars.has(rootDeclaration(n.subExpression) ?? -1)).length >
+          0 ||
+        collect(s.body, (n) => n.nodeType === 'Assignment' && stateVars.has(rootDeclaration(n.leftHandSide) ?? -1) && typeOf(n.leftHandSide) === 'bool')
+          .length > 0,
+    );
+    if (!statefulGuard) add('FHE-DECRYPT-REPLAY', verifies[0], 'The verified result is applied without consuming a pending request, so it can be replayed.');
+  }
+}
+
+function checkRounding({ src, fn, add }: Ctx) {
+  const expectUp = ROUND_UP_FNS.has(fn.name);
+  const expectDown = ROUND_DOWN_FNS.has(fn.name);
+  if (!expectUp && !expectDown) return;
+  for (const m of collect(fn.body, (n) => n.nodeType === 'MemberAccess' && typeOf(n).startsWith('enum Math.Rounding'))) {
+    const mode = m.memberName as string;
+    if ((expectUp && FLOOR.has(mode)) || (expectDown && CEIL.has(mode)))
+      add('4626-ROUNDING', m, `${fn.name} uses ${text(src.content, m)}; EIP-4626 requires rounding ${expectUp ? 'up' : 'down'} here.`);
+  }
+}
+
+function checkErc20({ src, fn, add }: Ctx) {
+  walk(fn.body, (n, parents) => {
+    if (n.nodeType !== 'FunctionCall' || n.expression?.nodeType !== 'MemberAccess') return;
+    const member = n.expression.memberName;
+    if (!['transfer', 'transferFrom', 'approve'].includes(member)) return;
+    if (!typeOf(n.expression.expression).startsWith('contract ')) return;
+    const parent = parents[parents.length - 1];
+    if (parent?.nodeType === 'ExpressionStatement') add('ERC20-UNCHECKED', n, `Return value of ${text(src.content, n.expression)}(…) is ignored.`);
+  });
+}
+
+/** A modifier that sets a boolean or counter in state before `_;`: a reentrancy lock, whatever its name. */
+function isLock(mod: Node | undefined, stateVars: Map<number, Node>): boolean {
+  if (mod?.nodeType !== 'ModifierDefinition' || !mod.body) return false;
+  const placeholder = collect(mod.body, (n) => n.nodeType === 'PlaceholderStatement')[0];
+  if (!placeholder) return false;
+  return collect(
+    mod.body,
+    (n) => n.nodeType === 'Assignment' && stateVars.has(rootDeclaration(n.leftHandSide) ?? -1) && /^(bool|uint\d*)$/.test(typeOf(n.leftHandSide)),
+  ).some((a) => offsetOf(a) < offsetOf(placeholder));
+}
+
+function checkReentrancy({ fn, stateVars, add }: Ctx, byId: Map<number, Node>) {
+  if (!isPublic(fn) || ['view', 'pure'].includes(fn.stateMutability)) return;
+  if (
+    (fn.modifiers ?? []).some(
+      (m: Node) => /nonReentrant/i.test(m.modifierName?.name ?? '') || isLock(byId.get(m.modifierName?.referencedDeclaration), stateVars),
+    )
+  )
+    return;
+  const sends = calls(fn.body).filter((c) => {
+    const e = c.expression?.nodeType === 'FunctionCallOptions' ? c.expression.expression : c.expression;
+    return e?.nodeType === 'MemberAccess' && ['call', 'send', 'transfer'].includes(e.memberName) && typeOf(e.expression).startsWith('address');
+  });
+  if (!sends.length) return;
+  const first = Math.min(...sends.map(offsetOf));
+  const writesAfter = collect(
+    fn.body,
+    (n) =>
+      (n.nodeType === 'Assignment' && stateVars.has(rootDeclaration(n.leftHandSide) ?? -1)) ||
+      (n.nodeType === 'UnaryOperation' && n.operator === 'delete' && stateVars.has(rootDeclaration(n.subExpression) ?? -1)),
+  ).filter((n) => offsetOf(n) > first);
+  if (writesAfter.length) add('REENTRANCY', sends[0], 'Value is sent before state is updated, and the function has no reentrancy guard.');
+}
+
+function checkErc4626(src: CompiledSource, contract: Node, bases: Node[], report: (rule: string, at: Node, fn?: Node, message?: string) => void) {
+  const isOz4626 = bases.some((b) => b.name === 'ERC4626' && b.id !== contract.id);
+  const fns = (contract.nodes as Node[]).filter((n) => n.nodeType === 'FunctionDefinition');
+  const totalAssets = fns.find((f) => f.name === 'totalAssets' && f.body);
+  if (totalAssets) {
+    const balanceOfThis = calls(totalAssets.body).find(
+      (c) => c.expression?.memberName === 'balanceOf' && c.arguments.length === 1 && /^address\(this\)$/.test(text(src.content, c.arguments[0])),
+    );
+    if (balanceOfThis) report('4626-DONATION', balanceOfThis, totalAssets);
+  }
+  if (isOz4626) {
+    const ownBases = bases.filter((b) => b.name !== 'ERC4626');
+    const hasOffset = ownBases.some((b) => b.nodes.some((n: Node) => n.nodeType === 'FunctionDefinition' && n.name === '_decimalsOffset'));
+    if (!hasOffset) report('4626-OFFSET', contract, undefined, `${contract.name} inherits ERC4626 without overriding _decimalsOffset().`);
+  }
+}
+
+// ---------- ERC-7540 asynchronous vaults ----------
+
+/** Which parameter a request or claim acts for. Claims count only when they take a `controller` (the async signatures). */
+const ASYNC_AUTH: Record<string, string> = {
+  requestRedeem: 'owner',
+  requestDeposit: 'owner',
+  deposit: 'controller',
+  mint: 'controller',
+  withdraw: 'controller',
+  redeem: 'controller',
+};
+
+function checkAsyncAuth({ fn, scopes, nodeText, add }: Ctx) {
+  const pname = ASYNC_AUTH[fn.name];
+  if (!pname || !isPublic(fn)) return;
+  const p = params(fn).find((x) => x.name === pname && typeOf(x) === 'address');
+  if (!p) return;
+  const refersP = (n: Node | undefined) => !!n && [...referencedIds(n)].some((id) => refersTo(scopes, id, p.id));
+  const isSender = (n: Node | undefined) => !!n && /\bmsg\.sender\b|_msgSender\(\)/.test(nodeText(n));
+  const guarded = scopes.some(
+    (s) =>
+      collect(
+        s.body,
+        (n) =>
+          // owner == msg.sender (either order, == or !=)
+          (n.nodeType === 'BinaryOperation' &&
+            ['==', '!='].includes(n.operator) &&
+            ((refersP(n.leftExpression) && isSender(n.rightExpression)) || (refersP(n.rightExpression) && isSender(n.leftExpression)))) ||
+          // isOperator[owner][msg.sender]
+          (n.nodeType === 'IndexAccess' && refersP(n) && isSender(n)) ||
+          // _spendAllowance(owner, msg.sender, shares): ERC-20 approval, allowed for redeem requests
+          (n.nodeType === 'FunctionCall' &&
+            /^_?spendAllowance$/.test(n.expression?.name ?? n.expression?.memberName ?? '') &&
+            refersP(n.arguments?.[0]) &&
+            isSender(n.arguments?.[1])),
+      ).length > 0,
+  );
+  if (!guarded)
+    add(
+      '7540-AUTH',
+      p,
+      `${fn.name} acts for "${pname}" without checking that msg.sender is ${pname} or an approved operator (isOperator[${pname}][msg.sender]).`,
+    );
+}
+
+function checkAsyncPreview(
+  contract: Node,
+  bases: Node[],
+  report: (rule: string, at: Node, fn?: Node, message?: string) => void,
+  nodeText: (n: Node) => string,
+) {
+  // Linearised bases are most-derived first, so the first match is the implementation in effect.
+  const fns = bases.flatMap((b) => (b.nodes as Node[]).filter((n) => n.nodeType === 'FunctionDefinition' && n.body));
+  const find = (name: string) => fns.find((f) => f.name === name);
+  const must = [...(find('requestRedeem') ? ['previewRedeem', 'previewWithdraw'] : []), ...(find('requestDeposit') ? ['previewDeposit', 'previewMint'] : [])];
+  const fileOf = (n: Node) => n.src.split(':')[2];
+  for (const name of must) {
+    const f = find(name);
+    if (!f) continue;
+    const reverts =
+      collect(
+        f.body,
+        (n) =>
+          n.nodeType === 'RevertStatement' ||
+          (n.nodeType === 'FunctionCall' && n.expression?.name === 'revert') ||
+          (n.nodeType === 'FunctionCall' && n.expression?.name === 'require' && nodeText(n.arguments?.[0] ?? n) === 'false'),
+      ).length > 0;
+    if (reverts) continue;
+    const local = fileOf(f) === fileOf(contract);
+    report(
+      '7540-PREVIEW',
+      local ? f : contract,
+      local ? f : undefined,
+      `${contract.name} handles ${name.startsWith('previewRedeem') || name === 'previewWithdraw' ? 'redemptions' : 'deposits'} asynchronously but ${name}() returns a quote instead of reverting.`,
+    );
+  }
+}
+
+// ---------- ERC-7984 confidential tokens ----------
+
+const PULL_7984 = new Set(['confidentialTransferFrom', 'confidentialTransferFromAndCall']);
+
+/**
+ * A vault pulls confidential tokens with confidentialTransferFrom(from, address(this), amount)
+ * and must account with the returned handle: the requested amount is credited even when the
+ * transfer silently moved nothing.
+ */
+function check7984({ fn, stateVars, nodeText, add }: Ctx) {
+  walk(fn.body, (c, parents) => {
+    if (c.nodeType !== 'FunctionCall' || c.expression?.nodeType !== 'MemberAccess' || !PULL_7984.has(c.expression.memberName)) return;
+    if (!typeOf(c.expression.expression).startsWith('contract ')) return;
+    const [, to, amount] = (c.arguments ?? []) as Node[];
+    if (!to || !amount || !/^address\(this\)$/.test(nodeText(to))) return;
+    const parent = parents[parents.length - 1];
+    const call = `${nodeText(c.expression)}(…)`;
+    if (parent?.nodeType === 'ExpressionStatement') {
+      add('7984-SILENT', c, `The amount ${call} actually transferred is discarded; if the sender lacks funds it moves zero but the deposit is still credited.`);
+      return;
+    }
+    // Returned into a local: flag state writes that use the requested amount and not the result.
+    const result = parent?.nodeType === 'VariableDeclarationStatement' ? parent.declarations?.[0]?.id : undefined;
+    if (result === undefined) return;
+    const requested = referencedIds(amount);
+    for (const a of collect(fn.body, (n) => n.nodeType === 'Assignment' && offsetOf(n) > offsetOf(c))) {
+      if (!stateVars.has(rootDeclaration(a.leftHandSide) ?? -1) || !isEncrypted(typeOf(a.leftHandSide))) continue;
+      const used = referencedIds(a.rightHandSide);
+      if ([...requested].some((id) => used.has(id)) && !used.has(result))
+        add('7984-SILENT', a, `"${nodeText(a.leftHandSide)}" is credited with the requested "${nodeText(amount)}" instead of what ${call} returned.`);
+    }
+  });
+}
+
+// ---------- ERC-4626 exchange rate as an oracle ----------
+
+const RATE_FNS = new Set(['convertToAssets', 'previewRedeem', 'pricePerShare', 'getPricePerFullShare', 'getRate', 'exchangeRate']);
+const PRICING = /price|valu|collateral|health|oracle|ltv|borrow|liquidat|answer|rate/i;
+
+/**
+ * A live ERC-4626 rate read from another contract in a pricing context, and not bounded by a
+ * comparison or min/max in the same function.
+ */
+function checkRateOracle({ fn, contract, nodeText, add }: Ctx) {
+  // A constructor seeding the rate once at deployment is not a live price feed.
+  if (fn.kind === 'constructor' || (!PRICING.test(fn.name ?? '') && !PRICING.test(contract.name))) return;
+  const bounded = (ids: Set<number>, call: Node) =>
+    collect(fn.body, (n) => n.nodeType === 'BinaryOperation' && ['<', '<=', '>', '>='].includes(n.operator)).some(
+      (b) => [...referencedIds(b)].some((id) => ids.has(id)) || collect(b, (x) => x === call).length > 0,
+    ) ||
+    collect(fn.body, (n) => n.nodeType === 'FunctionCall' && /^(min|max|clamp|bound)$/i.test(n.expression?.memberName ?? n.expression?.name ?? '')).some(
+      (m) => [...referencedIds(m)].some((id) => ids.has(id)) || collect(m, (x) => x === call).length > 0,
+    );
+  walk(fn.body, (c, parents) => {
+    if (c.nodeType !== 'FunctionCall' || c.expression?.nodeType !== 'MemberAccess' || !RATE_FNS.has(c.expression.memberName)) return;
+    const target = c.expression.expression;
+    if (!typeOf(target).startsWith('contract ') || nodeText(target) === 'this') return;
+    const parent = parents[parents.length - 1];
+    const local = parent?.nodeType === 'VariableDeclarationStatement' ? parent.declarations?.[0]?.id : undefined;
+    if (bounded(new Set(local === undefined ? [] : [local]), c)) return;
+    add('4626-ORACLE', c, `${nodeText(c.expression)}(…) is the vault's live exchange rate; a donation can move it within one transaction.`);
+  });
+}
