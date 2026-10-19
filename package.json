@@ -1,0 +1,54 @@
+{
+  "name": "vaultlint",
+  "version": "1.2.0",
+  "description": "Defensive static analysis for confidential (fhEVM) and ERC-4626 vaults, plus invariant test generation.",
+  "keywords": [
+    "solidity",
+    "erc4626",
+    "fhevm",
+    "static-analysis",
+    "sarif",
+    "security",
+    "foundry"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "vaultlint": "dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build",
+    "audit": "tsx src/cli.ts audit",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run lint && npm run typecheck && npm run test:coverage && npm run build",
+    "sbom": "npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json"
+  },
+  "dependencies": {
+    "solc": "^0.8.37"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@fhevm/solidity": "^0.13.4",
+    "@openzeppelin/contracts": "^5.6.1",
+    "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "5.0.4",
+    "esbuild": "^0.28.2",
+    "forge-std": "github:foundry-rs/forge-std#v1.9.7",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.4"
+  }
+}
