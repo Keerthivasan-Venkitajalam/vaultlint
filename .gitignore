@@ -1,0 +1,11 @@
+node_modules/
+tests/.generated/
+*.sarif
+.tools/
+out/
+cache/
+forge-test/
+dist/
+*.tgz
+sbom.cdx.json
+coverage/
