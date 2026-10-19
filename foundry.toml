@@ -1,0 +1,18 @@
+# Lets `forge test` run the property suites vaultlint generates against the fixtures.
+[profile.default]
+src = "fixtures"
+test = "forge-test"
+out = "out"
+cache_path = "cache"
+libs = ["node_modules"]
+remappings = [
+  "forge-std/=node_modules/forge-std/src/",
+  "@openzeppelin/=node_modules/@openzeppelin/",
+  "@fhevm/=node_modules/@fhevm/",
+]
+evm_version = "cancun"
+
+[invariant]
+runs = 64
+depth = 32
+fail_on_revert = false
