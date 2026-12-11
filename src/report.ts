@@ -13,6 +13,33 @@ export function toText(findings: Finding[]): string {
   return `${lines.join('\n\n')}\n\n${findings.length} findings (${counts})\n`;
 }
 
+const md = (s: string) => s.replace(/[|\\`*_<>[\]]/g, (c) => `\\${c}`);
+// Inside a code span only backticks and table pipes need care.
+const code = (s: string) => `\`${s.replace(/`/g, "'").replace(/\|/g, '\\|')}\``;
+
+/** A Markdown summary, for GitHub job summaries and pull request comments. */
+export function toMarkdown(findings: Finding[], files: string[]): string {
+  const order = ['critical', 'high', 'medium', 'low'] as const;
+  const counts = order.map((s) => `${findings.filter((f) => f.severity === s).length} ${s}`).join(' · ');
+  if (!findings.length) return `### vaultlint: no findings\n\n${RULES.length} rules checked in ${files.length} file${files.length === 1 ? '' : 's'}.\n`;
+  const rows = [...findings]
+    .sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.file.localeCompare(b.file) || a.line - b.line)
+    .map(
+      (f) =>
+        `| ${f.severity} | ${code(f.rule)} | ${code(`${f.file}:${f.line}`)} | ${md(`${f.contract}${f.function ? `.${f.function}` : ''}`)} | ${md(f.message)} |`,
+    );
+  return [
+    `### vaultlint: ${findings.length} finding${findings.length === 1 ? '' : 's'}`,
+    '',
+    counts,
+    '',
+    '| Severity | Rule | Location | Where | What |',
+    '|---|---|---|---|---|',
+    ...rows,
+    '',
+  ].join('\n');
+}
+
 export function toJson(findings: Finding[]): string {
   return JSON.stringify({ findings }, null, 2);
 }
@@ -30,7 +57,7 @@ export function toSarif(findings: Finding[], toolVersion = '0.1.0'): string {
             driver: {
               name: 'vaultlint',
               version: toolVersion,
-              informationUri: 'https://github.com/',
+              informationUri: 'https://github.com/Keerthivasan-Venkitajalam/vaultlint',
               rules: RULES.filter((r) => used.has(r.id)).map((r) => ({
                 id: r.id,
                 shortDescription: { text: r.title },
