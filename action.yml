@@ -15,7 +15,10 @@ inputs:
     description: Fail the job on findings at or above this severity (critical, high, medium, low, none).
     default: high
   upload-sarif:
-    description: Upload results to GitHub code scanning (needs `security-events: write`).
+    description: 'Upload results to GitHub code scanning (needs `security-events: write`).'
+    default: 'true'
+  html-report:
+    description: Attach the HTML report (code excerpts, fixes) to the workflow run as an artifact.
     default: 'true'
   version:
     description: vaultlint version from npm.
@@ -25,6 +28,9 @@ outputs:
   sarif:
     description: Path of the SARIF report.
     value: ${{ steps.audit.outputs.sarif }}
+  html:
+    description: Path of the HTML report.
+    value: ${{ steps.audit.outputs.html }}
 
 runs:
   using: composite
@@ -43,17 +49,28 @@ runs:
         set +e
         includes=()
         for p in $INCLUDE; do includes+=(--include "$p"); done
+        # One compile writes every report: text to the log, SARIF, HTML and a Markdown job summary.
         # shellcheck disable=SC2086  # FILES is intentionally word-split and globbed
-        npx --yes "vaultlint@$VERSION" audit $FILES "${includes[@]}" --format sarif --out vaultlint.sarif --fail-on "$FAIL_ON"
+        npx --yes "vaultlint@$VERSION" audit $FILES "${includes[@]}" --fail-on "$FAIL_ON" \
+          --sarif vaultlint.sarif --html vaultlint.html --markdown vaultlint.md
         code=$?
-        npx --yes "vaultlint@$VERSION" audit $FILES "${includes[@]}" --fail-on none || true
-        echo "sarif=vaultlint.sarif" >> "$GITHUB_OUTPUT"
-        echo "code=$code" >> "$GITHUB_OUTPUT"
+        [ -f vaultlint.md ] && cat vaultlint.md >> "$GITHUB_STEP_SUMMARY"
+        {
+          echo "sarif=vaultlint.sarif"
+          echo "html=vaultlint.html"
+          echo "code=$code"
+        } >> "$GITHUB_OUTPUT"
     - if: always() && inputs.upload-sarif == 'true' && hashFiles('vaultlint.sarif') != ''
       uses: github/codeql-action/upload-sarif@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
       with:
         sarif_file: vaultlint.sarif
         category: vaultlint
+    - if: always() && inputs.html-report == 'true' && hashFiles('vaultlint.html') != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: vaultlint-report
+        path: vaultlint.html
+        if-no-files-found: ignore
     - if: steps.audit.outputs.code != '0'
       shell: bash
       run: |
