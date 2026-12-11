@@ -12,6 +12,14 @@
     "foundry"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Keerthivasan-Venkitajalam/vaultlint.git"
+  },
+  "homepage": "https://github.com/Keerthivasan-Venkitajalam/vaultlint#readme",
+  "bugs": {
+    "url": "https://github.com/Keerthivasan-Venkitajalam/vaultlint/issues"
+  },
   "type": "module",
   "bin": {
     "vaultlint": "dist/cli.mjs"
