@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- HTML report (`--format html`): one self-contained page with a verdict, severity counts that filter the list, each finding's source lines with the flagged line highlighted, why it matters and how to fix it, and every rule marked fired or passed. Light and dark, prints cleanly, makes no network requests.
+- Markdown summary (`--format markdown`) for job summaries and pull request comments.
+- `--sarif`, `--html` and `--markdown` write extra reports from the same run, so CI compiles once.
+- The GitHub Action writes the Markdown table to the run's summary and attaches the HTML report as the `vaultlint-report` artifact (`html-report` input).
+
+### Fixed
+- `action.yml` was not valid YAML (an unquoted `: ` in the `upload-sarif` description), so GitHub could not load the action.
+- SARIF output pointed `informationUri` at github.com instead of this repository, and `package.json` had no repository link (npm needs it to show the README's screenshots).
+
 ## [1.2.0] - 2026-10-15
 
 ### Added

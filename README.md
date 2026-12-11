@@ -6,6 +6,13 @@ It compiles your contracts with `solc` (WebAssembly, no install) against your re
 
 This is the defensive part of the "confidential vault evaluator" idea: find and fix flaws, and test that mitigations hold. It does not generate exploits.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/report-dark.png">
+  <img alt="vaultlint HTML report: 17 issues to review, severity tiles, and a finding with its highlighted source line" src="docs/report-light.png" width="760">
+</picture>
+
+<sub>The HTML report (<code>--format html</code>) for three of the test fixtures. One self-contained file: severity filters, the source line each rule fired on, and how to fix it.</sub>
+
 ## Rules
 
 | Rule | Severity | What it catches |
@@ -39,10 +46,14 @@ The fhEVM rules target the current `@fhevm/solidity` API (v0.13), where decrypti
 ```bash
 npm install -g vaultlint            # or: npx vaultlint …  (from this folder: npm run build && node dist/cli.mjs …)
 vaultlint audit contracts/MyVault.sol                         # text report
+vaultlint audit contracts/*.sol --format html --out report.html     # a page to read and share
 vaultlint audit contracts/*.sol --format sarif --out vaultlint.sarif
+vaultlint audit contracts/*.sol --sarif ci.sarif --html report.html --markdown summary.md   # several reports, one compile
 vaultlint audit src/Vault.sol --include lib --remap forge-std/=lib/forge-std/src/
 vaultlint rules
 ```
+
+Formats: `text` (default), `json`, `sarif` (GitHub code scanning, IDEs), `html` (one self-contained file with no external requests; light and dark; works offline and prints cleanly) and `markdown` (a table for job summaries or pull request comments).
 
 Exit code 1 if anything at or above `--fail-on` (default `high`) is found, so it can gate CI.
 
@@ -61,7 +72,7 @@ steps:
       fail-on: high
 ```
 
-`action.yml` runs the published npm package, uploads SARIF to code scanning (findings appear inline on pull requests), prints a text report in the log, and fails the job at the chosen severity. It needs `vaultlint` published to npm (`npm publish`; the package is 17 kB, one bundled file plus `solc`).
+`action.yml` runs the published npm package once and uses every report it writes: SARIF goes to code scanning (findings appear inline on pull requests), a Markdown table goes to the run's summary page, the HTML report is attached to the run as the `vaultlint-report` artifact (`html-report: false` to skip), the text report goes to the log, and the job fails at the chosen severity. It needs `vaultlint` published to npm (`npm publish`; the package is 17 kB, one bundled file plus `solc`).
 
 ### Property tests for your vault
 
