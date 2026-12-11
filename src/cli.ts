@@ -1,16 +1,18 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { compile } from './compile';
 import { audit, RULES, type Severity } from './detectors';
 import { asyncInvariantSuite } from './async-invariants';
 import { invariantSuite } from './invariants';
-import { toJson, toSarif, toText } from './report';
+import { toHtml } from './html';
+import { toJson, toMarkdown, toSarif, toText } from './report';
 
 const USAGE = `vaultlint: defensive checks for confidential (fhEVM) and ERC-4626 vaults
 
   vaultlint audit <file.sol>... [--include node_modules] [--remap prefix=path]
-                  [--format text|json|sarif] [--out report] [--fail-on high]
+                  [--format text|json|sarif|html|markdown] [--out report] [--fail-on high]
+                  [--sarif file] [--html file] [--markdown file]   (extra reports from the same run)
   vaultlint invariants --vault MyVault --import ../src/MyVault.sol [--decimals 18] [--max-loss-bps 100] [--out test/MyVault.t.sol]
   vaultlint invariants --async --vault MyVault --import ../src/MyVault.sol --fulfill "v.fulfillRedeem(controller, assets);" [--deploy "new MyVault(asset_, address(this))"]
   vaultlint rules
@@ -43,6 +45,9 @@ function main(argv: string[]): number {
         format: { type: 'string', default: 'text' },
         out: { type: 'string' },
         'fail-on': { type: 'string', default: 'high' },
+        sarif: { type: 'string' },
+        html: { type: 'string' },
+        markdown: { type: 'string' },
       },
     });
     if (!positionals.length) {
@@ -57,14 +62,31 @@ function main(argv: string[]): number {
     }
     const keys = positionals.map((p) => relative(process.cwd(), resolve(p)).split(sep).join('/'));
     const findings = audit(result, keys);
-    const out =
-      values.format === 'json'
+    const version = typeof __VERSION__ === 'string' ? __VERSION__ : undefined;
+    const render = (format: string | undefined) =>
+      format === 'json'
         ? toJson(findings)
-        : values.format === 'sarif'
-          ? toSarif(findings, typeof __VERSION__ === 'string' ? __VERSION__ : undefined)
-          : toText(findings);
+        : format === 'sarif'
+          ? toSarif(findings, version)
+          : format === 'markdown'
+            ? toMarkdown(findings, keys)
+            : format === 'html'
+              ? toHtml({
+                  findings,
+                  files: keys,
+                  sources: Object.fromEntries(keys.map((k, i) => [k, readFileSync(positionals[i], 'utf8')])),
+                  compiler: result.compiler,
+                  version,
+                })
+              : toText(findings);
+    const out = render(values.format);
     if (values.out) writeFileSync(values.out, out);
     else process.stdout.write(out);
+    // One compile, several reports (CI wants SARIF, a summary and a page at once).
+    for (const format of ['sarif', 'html', 'markdown'] as const) {
+      const path = values[format];
+      if (path) writeFileSync(path, render(format));
+    }
     const order: Severity[] = ['critical', 'high', 'medium', 'low'];
     const threshold = order.indexOf(values['fail-on'] as Severity);
     return threshold >= 0 && findings.some((f) => order.indexOf(f.severity) <= threshold) ? 1 : 0;
