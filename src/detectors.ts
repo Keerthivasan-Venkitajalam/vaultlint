@@ -1,5 +1,5 @@
 import { collect, isEncrypted, offsetOf, referencedIds, rootDeclaration, text, typeOf, walk, type Node } from './ast';
-import { lineOf, type CompileResult, type CompiledSource } from './compile';
+import { lineOf, type CompileResult, type CompiledSource } from './compile-core';
 import type { Fix } from './fixes';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
@@ -205,6 +205,13 @@ const bound = (scope: Scope, t: string) => {
   return t;
 };
 
+/** Operands of an FHE library call, written `FHE.add(a, b)` or, with `using FHE for …`, `a.add(b)`. */
+function operands(call: Node): Node[] {
+  const receiver = call.expression?.expression as Node | undefined;
+  const args = (call.arguments ?? []) as Node[];
+  return receiver && !typeOf(receiver).startsWith('type(library') ? [receiver, ...args] : args;
+}
+
 /** True if `id` is the declaration `target`, directly or through a helper's parameter binding. */
 const refersTo = (scopes: Scope[], id: number, target: number) => id === target || scopes.some((s) => s.alias.get(id) === target);
 
@@ -230,8 +237,14 @@ export function audit(result: CompileResult, targetFiles: string[]): Finding[] {
   }
   const fheName = (call: Node) => {
     if (call.nodeType !== 'FunctionCall') return undefined;
-    const ref = call.expression?.referencedDeclaration;
-    return typeof ref === 'number' ? fheFns.get(ref) : undefined;
+    const callee = call.expression;
+    const ref = callee?.referencedDeclaration;
+    if (typeof ref !== 'number') return undefined;
+    // compileSources leaves out the trees of fhEVM's own library. A member that is declared in
+    // none of the trees we have is therefore one of its functions, as `FHE.add(a, b)` or `a.add(b)`.
+    // (Negative ids are the language's built-ins.)
+    if (ref > 0 && !byId.has(ref) && callee.nodeType === 'MemberAccess') return callee.memberName as string;
+    return fheFns.get(ref);
   };
 
   for (const file of targetFiles) {
@@ -292,7 +305,7 @@ function checkHandleAuth({ fn, fheName, scopes, add }: Ctx) {
     const checked = scopes.some((s) =>
       calls(s.body).some((c) => {
         const name = fheName(c);
-        const ref = c.arguments[0]?.referencedDeclaration;
+        const ref = operands(c)[0]?.referencedDeclaration;
         return (name === 'isSenderAllowed' || name === 'isAllowed') && typeof ref === 'number' && refersTo(scopes, ref, p.id);
       }),
     );
@@ -305,8 +318,9 @@ function checkAllowThis({ src, fn, stateVars, fheName, scopes, nodeText, add }: 
   for (const s of scopes) {
     for (const c of calls(s.body)) {
       const name = fheName(c);
-      if (name === 'allowThis' && c.arguments[0]) allowed.add(bound(s, nodeText(c.arguments[0])));
-      if (name === 'allow' && c.arguments[1] && /^address\(this\)$/.test(nodeText(c.arguments[1]))) allowed.add(bound(s, nodeText(c.arguments[0])));
+      const [value, account] = operands(c);
+      if (name === 'allowThis' && value) allowed.add(bound(s, nodeText(value)));
+      if (name === 'allow' && account && /^address\(this\)$/.test(nodeText(account))) allowed.add(bound(s, nodeText(value)));
     }
   }
   for (const a of collect(fn.body, (n) => n.nodeType === 'Assignment')) {
@@ -322,8 +336,8 @@ function checkAclGrant({ src, fn, stateVars, fheName, add }: Ctx) {
   if (!isPublic(fn) || (fn.modifiers ?? []).length) return;
   const paramIds = new Set(params(fn).map((p) => p.id));
   for (const c of calls(fn.body)) {
-    if (fheName(c) !== 'allow' || c.arguments.length < 2) continue;
-    const [value, account] = c.arguments as Node[];
+    const [value, account] = operands(c);
+    if (fheName(c) !== 'allow' || !account) continue;
     const accountRefs = referencedIds(account);
     if (![...accountRefs].some((id) => paramIds.has(id))) continue;
     const root = rootDeclaration(value);
@@ -357,7 +371,7 @@ function checkArithmetic({ src, fn, stateVars, fheName, add }: Ctx) {
   }
   const compared = calls(fn.body)
     .filter((c) => ['le', 'lt', 'ge', 'gt'].includes(fheName(c) ?? ''))
-    .flatMap((c) => (c.arguments as Node[]).map((a) => text(src.content, a)));
+    .flatMap((c) => operands(c).map((a) => text(src.content, a)));
 
   for (const a of collect(fn.body, (n) => n.nodeType === 'Assignment')) {
     const root = rootDeclaration(a.leftHandSide);
@@ -365,8 +379,9 @@ function checkArithmetic({ src, fn, stateVars, fheName, add }: Ctx) {
     const rhs = a.rightHandSide as Node;
     const op = fheName(rhs);
     if (!op) continue;
-    const [x, y] = rhs.arguments as Node[];
-    const yIds = y ? referencedIds(y) : new Set<number>();
+    const [x, y] = operands(rhs);
+    if (!y) continue;
+    const yIds = referencedIds(y);
     if (op === 'sub') {
       const guarded = [...yIds].some((id) => fromSelect.has(id)) || compared.includes(text(src.content, y));
       if (!guarded) add('FHE-UNDERFLOW', rhs, `FHE.sub(${text(src.content, x)}, ${text(src.content, y)}) can wrap around below zero.`);

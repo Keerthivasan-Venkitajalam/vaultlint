@@ -1,7 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { compile, type CompileResult } from '../src/compile';
+import { compileSources } from '../src/compile-core';
 import { audit, RULES, type Finding } from '../src/detectors';
 import { asyncInvariantSuite } from '../src/async-invariants';
 import { invariantSuite } from '../src/invariants';
@@ -31,7 +33,10 @@ const key = (f: Finding) => `${f.rule} ${f.contract}.${f.function ?? ''}`;
 describe('fixtures', () => {
   it('compile against the real fhEVM and OpenZeppelin libraries', () => {
     expect(result.errors).toEqual([]);
-    expect(Object.keys(result.sources).some((k) => k.includes('@fhevm/solidity/lib/FHE.sol'))).toBe(true);
+    // The library's own tree is left out for speed, but the contracts must have resolved to the real one.
+    const imports = result.sources['fixtures/ConfidentialVaultFlawed.sol'].ast.nodes.filter((n: any) => n.nodeType === 'ImportDirective');
+    expect(imports.map((n: any) => n.absolutePath)).toContain('@fhevm/solidity/lib/FHE.sol');
+    expect(Object.keys(result.sources).some((k) => k.includes('@openzeppelin/contracts/token/ERC20/extensions/ERC4626.sol'))).toBe(true);
   });
 });
 
@@ -125,6 +130,72 @@ describe('detectors', () => {
 
   it('ignore library code', () => {
     expect(findings.every((f) => f.file.startsWith('fixtures/'))).toBe(true);
+  });
+});
+
+describe('fhEVM library calls', () => {
+  const solc = createRequire(import.meta.url)('solc');
+  const readImport = (path: string) => {
+    const file = `node_modules/${path}`;
+    return existsSync(file) ? { contents: readFileSync(file, 'utf8') } : { error: `missing ${path}` };
+  };
+  const both = (source: string) =>
+    [true, false].map((everything) => {
+      const r = compileSources(solc, { 'V.sol': source }, readImport, everything);
+      expect(r.errors).toEqual([]);
+      return audit(r, ['V.sol']);
+    });
+
+  it('are recognised without loading the syntax trees of the fhEVM library', () => {
+    const r = compileSources(solc, { 'V.sol': readFileSync('fixtures/ConfidentialVaultFlawed.sol', 'utf8') }, readImport);
+    expect(Object.keys(r.sources).some((p) => p.endsWith('/FHE.sol'))).toBe(false);
+    for (const file of FILES) {
+      const [reference, quick] = both(readFileSync(file, 'utf8'));
+      expect(quick).toEqual(reference);
+    }
+  });
+
+  it('are understood when attached to the value (using FHE for …) or imported under another name', () => {
+    const vault = (body: string) => `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+import {FHE as F, euint64, ebool} from "@fhevm/solidity/lib/FHE.sol";
+contract V {
+  using F for *;
+  mapping(address => euint64) shares;
+${body}
+}`;
+    const [flawed, quick] = both(
+      vault(`  function send(address to, euint64 amount) external {
+    shares[msg.sender] = shares[msg.sender].sub(amount);
+    shares[to] = shares[to].add(amount);
+    shares[to].allowThis();
+  }
+  function share(address holder, address viewer) external {
+    shares[holder].allow(viewer);
+  }`),
+    );
+    expect(quick).toEqual(flawed);
+    expect(flawed.map((f) => `${f.rule} ${f.line}`).sort()).toEqual([
+      'FHE-ACL-GRANT 13',
+      'FHE-ALLOW-THIS 8',
+      'FHE-HANDLE-AUTH 7',
+      'FHE-OVERFLOW 9',
+      'FHE-UNDERFLOW 8',
+    ]);
+    expect(flawed.find((f) => f.rule === 'FHE-UNDERFLOW')?.message).toContain('FHE.sub(shares[msg.sender], amount)');
+
+    const [safe] = both(
+      vault(`  function send(address to, euint64 amount) external {
+    require(amount.isSenderAllowed());
+    ebool ok = amount.le(shares[msg.sender]);
+    euint64 moved = ok.select(amount, F.asEuint64(0));
+    shares[msg.sender] = shares[msg.sender].sub(moved);
+    shares[msg.sender].allowThis();
+    shares[to] = shares[to].add(moved);
+    shares[to].allowThis();
+  }`),
+    );
+    expect(safe).toEqual([]);
   });
 });
 
