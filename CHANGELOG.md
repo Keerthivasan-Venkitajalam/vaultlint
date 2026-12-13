@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Suggested fixes for 4626-ROUNDING, 4626-OFFSET, FHE-ALLOW-THIS, FHE-HANDLE-AUTH and 7540-AUTH: a diff in the HTML report, `fixes` in SARIF, a `fix:` line in text, and `--fix` to apply them and re-audit. Tested by applying them to the flawed fixtures: they compile, the fixed findings are gone, and nothing new appears.
 - HTML report (`--format html`): one self-contained page with a verdict, severity counts that filter the list, each finding's source lines with the flagged line highlighted, why it matters and how to fix it, and every rule marked fired or passed. Light and dark, prints cleanly, makes no network requests.
 - Markdown summary (`--format markdown`) for job summaries and pull request comments.
 - `--sarif`, `--html` and `--markdown` write extra reports from the same run, so CI compiles once.
