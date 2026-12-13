@@ -115,7 +115,7 @@ The generated ERC-4626 suite has invariants (solvency, `totalAssets` backed by h
 
 ## Verified
 
-`npm test` (20 tests):
+`npm test` (32 tests):
 
 - The fixtures compile with solc 0.8.37 against the real `@fhevm/solidity` 0.13 and OpenZeppelin 5 sources.
 - `fixtures/ConfidentialVaultFlawed.sol`, `PlainVaultFlawed`, `AsyncVaultFlawed`, `ConfidentialTokenVaultFlawed` and `VaultCollateralOracleFlawed` contain planted flaws; the tool reports exactly those 24 findings, on the right lines.
