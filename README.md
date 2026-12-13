@@ -50,12 +50,34 @@ vaultlint audit contracts/*.sol --format html --out report.html     # a page to 
 vaultlint audit contracts/*.sol --format sarif --out vaultlint.sarif
 vaultlint audit contracts/*.sol --sarif ci.sarif --html report.html --markdown summary.md   # several reports, one compile
 vaultlint audit src/Vault.sol --include lib --remap forge-std/=lib/forge-std/src/
+vaultlint audit contracts/*.sol --fix                         # apply the suggested fixes, then report what is left
 vaultlint rules
 ```
 
 Formats: `text` (default), `json`, `sarif` (GitHub code scanning, IDEs), `html` (one self-contained file with no external requests; light and dark; works offline and prints cleanly) and `markdown` (a table for job summaries or pull request comments).
 
 Exit code 1 if anything at or above `--fail-on` (default `high`) is found, so it can gate CI.
+
+### Suggested fixes
+
+Where the repair is mechanical, a finding comes with a patch:
+
+| Rule | Patch |
+|---|---|
+| 4626-ROUNDING | Swaps the rounding mode to the direction EIP-4626 requires |
+| 4626-OFFSET | Adds a `_decimalsOffset()` override (virtual shares) |
+| FHE-ALLOW-THIS | Adds `FHE.allowThis(…)` after the assignment |
+| FHE-HANDLE-AUTH | Adds `require(FHE.isSenderAllowed(…))` at the top of the function |
+| 7540-AUTH | Adds the owner-or-operator check, when the contract keeps an `isOperator` mapping |
+
+Each patch is shown as a diff in the HTML report and as `fixes` in SARIF. In the text report it is marked `fix:`. `--fix` writes the patches into the files, compiles again and reports what is left.
+
+The tests apply every patch to the flawed fixtures with `--fix`: the patched contracts compile, the 7 fixed findings are gone, and no new finding appears. The other rules have no patch, because their right fix is a design decision (where a guard goes, which request a decryption consumes).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/fix-dark.png">
+  <img alt="A suggested fix in the HTML report: a diff that adds a _decimalsOffset override to an ERC-4626 vault" src="docs/fix-light.png" width="700">
+</picture>
 
 ### GitHub Action
 
