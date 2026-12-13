@@ -7,13 +7,18 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Playground (`npm run build:playground`): one offline page with a Solidity editor, the real compiler in a Web Worker, OpenZeppelin and fhEVM sources, live findings, line markers, one-click fixes with undo, and the full HTML report. A test checks that it finds exactly what the command line finds.
 - Suggested fixes for 4626-ROUNDING, 4626-OFFSET, FHE-ALLOW-THIS, FHE-HANDLE-AUTH and 7540-AUTH: a diff in the HTML report, `fixes` in SARIF, a `fix:` line in text, and `--fix` to apply them and re-audit. Tested by applying them to the flawed fixtures: they compile, the fixed findings are gone, and nothing new appears.
 - HTML report (`--format html`): one self-contained page with a verdict, severity counts that filter the list, each finding's source lines with the flagged line highlighted, why it matters and how to fix it, and every rule marked fired or passed. Light and dark, prints cleanly, makes no network requests.
 - Markdown summary (`--format markdown`) for job summaries and pull request comments.
 - `--sarif`, `--html` and `--markdown` write extra reports from the same run, so CI compiles once.
 - The GitHub Action writes the Markdown table to the run's summary and attaches the HTML report as the `vaultlint-report` artifact (`html-report` input).
 
+### Changed
+- fhEVM contracts are checked about twice as fast: the compiler no longer writes out the 9 MB syntax tree of the fhEVM library. Findings are identical (tested against the full trees on every fixture).
+
 ### Fixed
+- Contracts that call the fhEVM library on the value (`using FHE for euint64; balance.sub(x)`) crashed the analysis. Both styles, and renamed imports, are now understood by every rule.
 - `action.yml` was not valid YAML (an unquoted `: ` in the `upload-sarif` description), so GitHub could not load the action.
 - SARIF output pointed `informationUri` at github.com instead of this repository, and `package.json` had no repository link (npm needs it to show the README's screenshots).
 

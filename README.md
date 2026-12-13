@@ -79,6 +79,17 @@ The tests apply every patch to the flawed fixtures with `--fix`: the patched con
   <img alt="A suggested fix in the HTML report: a diff that adds a _decimalsOffset override to an ERC-4626 vault" src="docs/fix-light.png" width="700">
 </picture>
 
+### Playground
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/playground-dark.png">
+  <img alt="The vaultlint playground: a Solidity editor with markers on flagged lines, and findings with one-click fixes beside it" src="docs/playground-light.png" width="900">
+</picture>
+
+`npm run build:playground` writes `build/playground.html`: an editor with live findings, line markers and **Apply fix** buttons. The real Solidity compiler runs inside the page, with every OpenZeppelin and fhEVM source, so contracts that import them just work. It is one 9 MB file that makes no network requests: open it from disk, or put it on any static host. Your code never leaves the page.
+
+It takes a single file, so contracts that import your own other files need the command line. Checks take under a second for ERC-4626 vaults and a few seconds for fhEVM ones.
+
 ### GitHub Action
 
 ```yaml
@@ -115,7 +126,7 @@ The generated ERC-4626 suite has invariants (solvency, `totalAssets` backed by h
 
 ## Verified
 
-`npm test` (32 tests):
+`npm test` (37 tests):
 
 - The fixtures compile with solc 0.8.37 against the real `@fhevm/solidity` 0.13 and OpenZeppelin 5 sources.
 - `fixtures/ConfidentialVaultFlawed.sol`, `PlainVaultFlawed`, `AsyncVaultFlawed`, `ConfidentialTokenVaultFlawed` and `VaultCollateralOracleFlawed` contain planted flaws; the tool reports exactly those 24 findings, on the right lines.
