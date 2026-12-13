@@ -4,7 +4,7 @@ Defensive static analysis for **confidential (Zama fhEVM) vaults**, **ERC-4626 v
 
 It compiles your contracts with `solc` (WebAssembly, no install) against your real dependencies and works on the typed AST, so library calls are resolved precisely (e.g. `FHE.sub` from `@fhevm/solidity` however it is imported) rather than matched as text.
 
-This is the defensive part of the "confidential vault evaluator" idea: find and fix flaws, and test that mitigations hold. It does not generate exploits.
+vaultlint is defensive by design: it finds flaws, suggests fixes, and tests that mitigations hold. It does not generate exploits, and it does not replace an audit.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/report-dark.png">
