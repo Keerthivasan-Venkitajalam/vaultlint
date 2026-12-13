@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>vaultlint playground</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <b><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z" fill="var(--ok)"/><path d="m8.5 12 2.4 2.4 4.6-4.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>vaultlint playground <small>Runs in this page. Your code goes nowhere.</small></b>
+  <select id="example" aria-label="Example contract"></select>
+  <button class="btn" id="report" type="button" disabled>Full report</button>
+</header>
+<main>
+  <div id="pane"><div id="sheetpaper"><div id="gutter" aria-hidden="true"></div><div class="stack"><pre id="paint" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Solidity code (Escape, then Tab, to leave the editor)"></textarea></div></div></div>
+  <section id="results" aria-live="polite">
+    <div class="head"><div><h1 id="verdict">Starting the compiler…</h1><p id="note">The full Solidity compiler is in this page; the first start takes a few seconds.</p></div><button id="fix-all" type="button" hidden></button></div>
+    <ul id="list"></ul>
+  </section>
+</main>
+<dialog id="sheet" aria-label="Full report"><button class="btn" id="sheet-close" type="button">Close</button><div id="sheet-body"></div></dialog>
+<!--SCRIPTS-->
+</body>
+</html>

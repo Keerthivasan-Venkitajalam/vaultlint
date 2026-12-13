@@ -34,10 +34,11 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:playground": "node scripts/build-playground.mjs",
     "prepack": "npm run build",
     "audit": "tsx src/cli.ts audit",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p playground",
     "lint": "biome ci .",
     "format": "biome check --write .",
     "test:coverage": "vitest run --coverage",
