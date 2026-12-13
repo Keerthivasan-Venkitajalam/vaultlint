@@ -3,6 +3,7 @@ import { dirname, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { compile } from './compile';
 import { audit, RULES, type Severity } from './detectors';
+import { applyFixes, suggestFix } from './fixes';
 import { asyncInvariantSuite } from './async-invariants';
 import { invariantSuite } from './invariants';
 import { toHtml } from './html';
@@ -13,6 +14,7 @@ const USAGE = `vaultlint: defensive checks for confidential (fhEVM) and ERC-4626
   vaultlint audit <file.sol>... [--include node_modules] [--remap prefix=path]
                   [--format text|json|sarif|html|markdown] [--out report] [--fail-on high]
                   [--sarif file] [--html file] [--markdown file]   (extra reports from the same run)
+                  [--fix]   apply the suggested fixes to the files, then report what is left
   vaultlint invariants --vault MyVault --import ../src/MyVault.sol [--decimals 18] [--max-loss-bps 100] [--out test/MyVault.t.sol]
   vaultlint invariants --async --vault MyVault --import ../src/MyVault.sol --fulfill "v.fulfillRedeem(controller, assets);" [--deploy "new MyVault(asset_, address(this))"]
   vaultlint rules
@@ -48,6 +50,7 @@ function main(argv: string[]): number {
         sarif: { type: 'string' },
         html: { type: 'string' },
         markdown: { type: 'string' },
+        fix: { type: 'boolean', default: false },
       },
     });
     if (!positionals.length) {
@@ -55,13 +58,41 @@ function main(argv: string[]): number {
       return 2;
     }
     const remappings = Object.fromEntries(values.remap!.map((r) => r.split('=') as [string, string]));
-    const result = compile(positionals, { includePaths: values.include, remappings });
+    const keys = positionals.map((p) => relative(process.cwd(), resolve(p)).split(sep).join('/'));
+    const run = () => {
+      const result = compile(positionals, { includePaths: values.include, remappings });
+      const sources: Record<string, string> = Object.fromEntries(keys.map((k, i) => [k, readFileSync(positionals[i], 'utf8')]));
+      if (result.errors.length) return { result, findings: [], sources };
+      const findings = audit(result, keys);
+      for (const f of findings) {
+        const fix = sources[f.file] === undefined ? undefined : suggestFix(f, sources[f.file]);
+        if (fix) f.fix = fix;
+      }
+      return { result, findings, sources };
+    };
+    let { result, findings, sources } = run();
     if (result.errors.length) {
       console.error(`Compilation failed (${result.compiler}):\n${result.errors.join('\n')}`);
       return 2;
     }
-    const keys = positionals.map((p) => relative(process.cwd(), resolve(p)).split(sep).join('/'));
-    const findings = audit(result, keys);
+    if (values.fix) {
+      let total = 0;
+      keys.forEach((k, i) => {
+        const fixes = findings.filter((f) => f.file === k && f.fix).map((f) => f.fix!);
+        if (!fixes.length) return;
+        const { source, applied } = applyFixes(sources[k], fixes);
+        writeFileSync(positionals[i], source);
+        total += applied;
+        console.error(`Applied ${applied} fix${applied === 1 ? '' : 'es'} to ${k}`);
+      });
+      if (total) {
+        ({ result, findings, sources } = run());
+        if (result.errors.length) {
+          console.error(`The fixed files no longer compile (${result.compiler}):\n${result.errors.join('\n')}`);
+          return 2;
+        }
+      }
+    }
     const version = typeof __VERSION__ === 'string' ? __VERSION__ : undefined;
     const render = (format: string | undefined) =>
       format === 'json'
@@ -74,7 +105,7 @@ function main(argv: string[]): number {
               ? toHtml({
                   findings,
                   files: keys,
-                  sources: Object.fromEntries(keys.map((k, i) => [k, readFileSync(positionals[i], 'utf8')])),
+                  sources,
                   compiler: result.compiler,
                   version,
                 })

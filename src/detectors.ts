@@ -1,5 +1,6 @@
 import { collect, isEncrypted, offsetOf, referencedIds, rootDeclaration, text, typeOf, walk, type Node } from './ast';
 import { lineOf, type CompileResult, type CompiledSource } from './compile';
+import type { Fix } from './fixes';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -19,6 +20,8 @@ export interface Finding {
   line: number;
   contract: string;
   function?: string;
+  /** A suggested patch, where the repair is mechanical (see fixes.ts). */
+  fix?: Fix;
 }
 
 export const RULES: Rule[] = [

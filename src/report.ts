@@ -7,7 +7,9 @@ export function toText(findings: Finding[]): string {
   if (!findings.length) return 'No findings.\n';
   const lines = findings.map(
     (f) =>
-      `${f.severity.toUpperCase().padEnd(8)} ${f.rule}\n         ${f.file}:${f.line}  ${f.contract}${f.function ? `.${f.function}` : ''}\n         ${f.message}`,
+      `${f.severity.toUpperCase().padEnd(8)} ${f.rule}\n         ${f.file}:${f.line}  ${f.contract}${f.function ? `.${f.function}` : ''}\n         ${f.message}${
+        f.fix ? `\n         fix: ${f.fix.description} (vaultlint audit --fix applies it)` : ''
+      }`,
   );
   const counts = (['critical', 'high', 'medium', 'low'] as const).map((s) => `${findings.filter((f) => f.severity === s).length} ${s}`).join(', ');
   return `${lines.join('\n\n')}\n\n${findings.length} findings (${counts})\n`;
@@ -26,7 +28,7 @@ export function toMarkdown(findings: Finding[], files: string[]): string {
     .sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.file.localeCompare(b.file) || a.line - b.line)
     .map(
       (f) =>
-        `| ${f.severity} | ${code(f.rule)} | ${code(`${f.file}:${f.line}`)} | ${md(`${f.contract}${f.function ? `.${f.function}` : ''}`)} | ${md(f.message)} |`,
+        `| ${f.severity} | ${code(f.rule)} | ${code(`${f.file}:${f.line}`)} | ${md(`${f.contract}${f.function ? `.${f.function}` : ''}`)} | ${md(f.message)}${f.fix ? ' **Fix available.**' : ''} |`,
     );
   return [
     `### vaultlint: ${findings.length} finding${findings.length === 1 ? '' : 's'}`,
@@ -73,6 +75,25 @@ export function toSarif(findings: Finding[], toolVersion = '0.1.0'): string {
             level: SARIF_LEVEL[f.severity],
             message: { text: f.message },
             locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, region: { startLine: f.line } } }],
+            ...(f.fix
+              ? {
+                  fixes: [
+                    {
+                      description: { text: f.fix.description },
+                      artifactChanges: [
+                        {
+                          artifactLocation: { uri: f.file },
+                          replacements: f.fix.edits.map((e) => ({
+                            // Whole lines: from the start of `line` to the start of the line after the removed ones.
+                            deletedRegion: { startLine: e.line, startColumn: 1, endLine: e.line + e.remove, endColumn: 1 },
+                            insertedContent: { text: e.insert.map((l) => `${l}\n`).join('') },
+                          })),
+                        },
+                      ],
+                    },
+                  ],
+                }
+              : {}),
           })),
         },
       ],

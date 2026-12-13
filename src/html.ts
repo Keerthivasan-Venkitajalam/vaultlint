@@ -1,4 +1,5 @@
 import { type Finding, RULES, type Severity } from './detectors';
+import type { Fix } from './fixes';
 
 /** What the HTML report needs besides the findings. */
 export interface HtmlReportInput {
@@ -59,6 +60,24 @@ function excerpt(source: string | undefined, line: number): string {
   return `<div class="code" role="figure" aria-label="Source lines ${from} to ${to}">${rows.join('')}</div>`;
 }
 
+/** A suggested fix as a unified diff with one line of context on each side. */
+function fixDiff(source: string | undefined, fix: Fix): string {
+  if (!source) return '';
+  const lines = source.split(/\r?\n/);
+  const row = (cls: string, no: string, mark: string, text: string) =>
+    `<div class="ln ${cls}"><span class="no">${no}</span><span class="mk">${mark}</span><code>${highlight(text) || ' '}</code></div>`;
+  const hunks = fix.edits.map((e) => {
+    const out: string[] = [];
+    if (e.line > 1) out.push(row('ctx', String(e.line - 1), ' ', lines[e.line - 2]));
+    for (let i = 0; i < e.remove; i++) out.push(row('del', String(e.line + i), '−', lines[e.line - 1 + i]));
+    for (const l of e.insert) out.push(row('add', '', '+', l));
+    const after = e.line + e.remove;
+    if (after <= lines.length) out.push(row('ctx', String(after), ' ', lines[after - 1]));
+    return out.join('');
+  });
+  return `<div class="fix"><p class="fixhead"><span class="badge">Suggested fix</span>${esc(fix.description)} <code>vaultlint audit --fix</code> applies it.</p><div class="code diff">${hunks.join('<div class="gap"></div>')}</div></div>`;
+}
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function toHtml(input: HtmlReportInput): string {
@@ -96,6 +115,7 @@ export function toHtml(input: HtmlReportInput): string {
   <p class="loc"><span class="file">${esc(f.file)}:${f.line}</span><span class="sep">·</span><span class="where">${esc(where)}</span></p>
   <p class="msg">${esc(f.message)}</p>
   ${excerpt(sources[f.file], f.line)}
+  ${f.fix ? fixDiff(sources[f.file], f.fix) : ''}
   ${rule ? `<details><summary>Why it matters and how to fix it</summary><p>${esc(rule.help)}</p></details>` : ''}
 </article>`;
     })
@@ -162,6 +182,14 @@ h2{font-size:28px;letter-spacing:-.025em;margin:72px 0 18px}
 .ln .no{flex:none;width:56px;padding-right:16px;text-align:right;color:var(--faint);user-select:none}
 .ln code{font:inherit;white-space:pre}
 .ln.hit{background:var(--hit);box-shadow:inset 3px 0 0 var(--hitbar)}.ln.hit .no{color:var(--fg)}
+.fix{margin-top:18px}.fixhead{margin:0 0 10px;font-size:14px;color:var(--muted)}.fixhead code{font-size:12.5px;color:var(--fg)}
+.badge{display:inline-block;margin-right:8px;padding:3px 8px;border-radius:99px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:var(--ok)}
+@media (prefers-color-scheme:dark){.badge{color:#000}}
+.diff{margin-top:0}.diff .mk{flex:none;width:18px;color:var(--faint);user-select:none}
+.diff .add{background:color-mix(in srgb,var(--ok) 13%,transparent)}.diff .add .mk{color:var(--ok)}
+.diff .del{background:color-mix(in srgb,var(--critical) 11%,transparent)}.diff .del .mk{color:var(--critical)}
+.diff .del code{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--critical) 55%,transparent)}
+.diff .gap{height:10px}
 .k{color:var(--k)}.t{color:var(--t)}.s{color:var(--s)}.n{color:var(--n)}.c{color:var(--c);font-style:italic}.f{color:var(--f);font-weight:600}
 details{margin-top:14px;font-size:15px}
 summary{cursor:pointer;color:var(--low);font-weight:500;list-style:none}summary::-webkit-details-marker{display:none}

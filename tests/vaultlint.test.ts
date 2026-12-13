@@ -5,6 +5,7 @@ import { compile, type CompileResult } from '../src/compile';
 import { audit, RULES, type Finding } from '../src/detectors';
 import { asyncInvariantSuite } from '../src/async-invariants';
 import { invariantSuite } from '../src/invariants';
+import { applyFixes, FIXABLE, suggestFix } from '../src/fixes';
 import { highlight, toHtml } from '../src/html';
 import { toMarkdown, toSarif } from '../src/report';
 
@@ -140,6 +141,93 @@ describe('SARIF output', () => {
       expect(r.locations[0].physicalLocation.region.startLine).toBeGreaterThan(0);
     }
   });
+});
+
+describe('suggested fixes', () => {
+  const sourceOf = (f: Finding) => readFileSync(f.file, 'utf8');
+
+  it('are offered for the mechanical rules only', () => {
+    const fixed = findings.filter((f) => suggestFix(f, sourceOf(f)));
+    expect(new Set(fixed.map((f) => f.rule))).toEqual(new Set(FIXABLE));
+    for (const f of findings) if (!(FIXABLE as readonly string[]).includes(f.rule)) expect(suggestFix(f, sourceOf(f))).toBeUndefined();
+  });
+
+  it('are withheld when the code does not have the expected shape', () => {
+    const base = { severity: 'medium', title: '', file: 'x.sol', contract: 'C' } as const;
+    const fix = (rule: string, message: string, line: number, src: string) => suggestFix({ ...base, rule, message, line }, src);
+    // Rounding mode not on the reported line.
+    expect(fix('4626-ROUNDING', 'previewWithdraw uses Math.Rounding.Floor; EIP-4626 requires rounding up here.', 1, 'return x;')).toBeUndefined();
+    // Assignment split over several lines: no safe place to insert.
+    expect(fix('FHE-ALLOW-THIS', '"total" is assigned a new ciphertext without FHE.allowThis(total).', 1, 'total = FHE.add(\n  total, a);')).toBeUndefined();
+    // No isOperator mapping to check against.
+    expect(fix('7540-AUTH', 'redeem acts for "owner" without checking', 1, 'function redeem(address owner) external {\n  x();\n}')).toBeUndefined();
+    // Not a contract header.
+    expect(fix('4626-OFFSET', 'C inherits ERC4626 without overriding _decimalsOffset().', 1, 'function f() {')).toBeUndefined();
+    // No body opens near the reported line.
+    expect(fix('FHE-HANDLE-AUTH', 'Parameter "a" (euint64) is used without FHE.isSenderAllowed(a).', 1, 'function f(euint64 a) external;')).toBeUndefined();
+    // Rules without mechanical fixes, and lines past the end of the file.
+    expect(fix('REENTRANCY', 'Value is sent before state is updated.', 1, 'x();')).toBeUndefined();
+    expect(fix('4626-ROUNDING', 'uses Math.Rounding.Floor; EIP-4626 requires rounding up here.', 9, 'x')).toBeUndefined();
+    // The rounding fix goes the other way too.
+    expect(
+      fix('4626-ROUNDING', 'previewDeposit uses Math.Rounding.Ceil; EIP-4626 requires rounding down here.', 1, 'return f(a, Math.Rounding.Ceil);')?.edits[0]
+        .insert,
+    ).toEqual(['return f(a, Math.Rounding.Floor);']);
+  });
+
+  it('apply bottom-up and keep the file line endings', () => {
+    const src = 'a\r\nb\r\nc\r\n';
+    const out = applyFixes(src, [
+      { description: '', edits: [{ line: 2, remove: 1, insert: ['B'] }] },
+      { description: '', edits: [{ line: 1, remove: 0, insert: ['top'] }] },
+      { description: '', edits: [{ line: 2, remove: 1, insert: ['B'] }] }, // duplicate
+    ]);
+    expect(out).toEqual({ source: 'top\r\na\r\nB\r\nc\r\n', applied: 2 });
+  });
+
+  it('appear in SARIF as replacements and in the HTML report as a diff', () => {
+    const withFixes = findings.map((f) => ({ ...f, fix: suggestFix(f, sourceOf(f)) }));
+    const sarif = JSON.parse(toSarif(withFixes));
+    const fixed = sarif.runs[0].results.filter((r: any) => r.fixes);
+    expect(fixed.length).toBe(withFixes.filter((f) => f.fix).length);
+    for (const r of fixed) {
+      const rep = r.fixes[0].artifactChanges[0].replacements[0];
+      expect(rep.deletedRegion.startLine).toBeGreaterThan(0);
+      expect(rep.insertedContent.text.endsWith('\n')).toBe(true);
+    }
+    const page = toHtml({ findings: withFixes, files: FILES, sources: Object.fromEntries(FILES.map((f) => [f, readFileSync(f, 'utf8')])), compiler: 'c' });
+    expect(page.match(/class="fix"/g)).toHaveLength(fixed.length);
+  });
+
+  it('remove their findings when applied with --fix, and the code still compiles', () => {
+    const dir = 'tests/.generated/fix';
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    const files = ['PlainVaults.sol', 'AsyncVaults.sol', 'ConfidentialVaultFlawed.sol'].map((f) => {
+      writeFileSync(`${dir}/${f}`, readFileSync(`fixtures/${f}`, 'utf8'));
+      return `${dir}/${f}`;
+    });
+    const key = (f: Finding) => `${f.rule} ${f.contract}.${f.function ?? ''}`;
+    const json = (...extra: string[]) => {
+      const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'audit', ...files, '--format', 'json', '--fail-on', 'none', ...extra], {
+        encoding: 'utf8',
+      });
+      expect(r.status).toBe(0);
+      return JSON.parse(r.stdout).findings as Finding[];
+    };
+    const before = json();
+    const after = json('--fix');
+    const fixedKeys = before.filter((f) => f.fix).map(key);
+    expect(fixedKeys.length).toBe(7);
+    expect(after.filter((f) => fixedKeys.includes(key(f)))).toEqual([]);
+    expect(after.map(key).sort()).toEqual(
+      before
+        .filter((f) => !f.fix)
+        .map(key)
+        .sort(),
+    );
+    expect(readFileSync(`${dir}/PlainVaults.sol`, 'utf8')).toContain('Math.Rounding.Ceil');
+  }, 180_000);
 });
 
 describe('Markdown summary', () => {
