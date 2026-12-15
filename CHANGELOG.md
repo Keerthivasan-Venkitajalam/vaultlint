@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-15
+
+### Changed
+- Published to npm by the release workflow through trusted publishing, with a provenance statement that links the package to this repository and commit.
+
 ## [1.3.0] - 2026-12-13
 
 ### Changed
