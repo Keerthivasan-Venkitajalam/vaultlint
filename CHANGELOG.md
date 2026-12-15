@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.3.0] - 2026-12-13
 
+### Changed
+- Published on npm as `vaultlint-fhe` (the name `vaultlint` belongs to an unrelated package). The command is still `vaultlint`.
+
 ### Added
 - Playground (`npm run build:playground`): one offline page with a Solidity editor, the real compiler in a Web Worker, OpenZeppelin and fhEVM sources, live findings, line markers, one-click fixes with undo, and the full HTML report. A test checks that it finds exactly what the command line finds.
 - Suggested fixes for 4626-ROUNDING, 4626-OFFSET, FHE-ALLOW-THIS, FHE-HANDLE-AUTH and 7540-AUTH: a diff in the HTML report, `fixes` in SARIF, a `fix:` line in text, and `--fix` to apply them and re-audit. Tested by applying them to the flawed fixtures: they compile, the fixed findings are gone, and nothing new appears.

@@ -51,7 +51,7 @@ runs:
         for p in $INCLUDE; do includes+=(--include "$p"); done
         # One compile writes every report: text to the log, SARIF, HTML and a Markdown job summary.
         # shellcheck disable=SC2086  # FILES is intentionally word-split and globbed
-        npx --yes "vaultlint@$VERSION" audit $FILES "${includes[@]}" --fail-on "$FAIL_ON" \
+        npx --yes --package "vaultlint-fhe@$VERSION" vaultlint audit $FILES "${includes[@]}" --fail-on "$FAIL_ON" \
           --sarif vaultlint.sarif --html vaultlint.html --markdown vaultlint.md
         code=$?
         [ -f vaultlint.md ] && cat vaultlint.md >> "$GITHUB_STEP_SUMMARY"

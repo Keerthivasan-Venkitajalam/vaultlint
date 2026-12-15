@@ -1,5 +1,5 @@
 {
-  "name": "vaultlint",
+  "name": "vaultlint-fhe",
   "version": "1.3.0",
   "description": "Defensive static analysis for confidential (fhEVM) and ERC-4626 vaults, plus invariant test generation.",
   "keywords": [

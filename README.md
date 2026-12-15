@@ -65,7 +65,7 @@ The fhEVM rules target the current `@fhevm/solidity` API (v0.13), where decrypti
 ## Use
 
 ```bash
-npm install -g vaultlint            # or: npx vaultlint …  (from this folder: npm run build && node dist/cli.mjs …)
+npm install -g vaultlint-fhe        # or: npx --package vaultlint-fhe vaultlint …  (from this folder: npm run build && node dist/cli.mjs …)
 vaultlint audit contracts/MyVault.sol                         # text report
 vaultlint audit contracts/*.sol --format html --out report.html     # a page to read and share
 vaultlint audit contracts/*.sol --format sarif --out vaultlint.sarif
@@ -120,7 +120,7 @@ permissions:
 steps:
   - uses: actions/checkout@v4
   - run: npm ci            # or forge install, so imports resolve
-  - uses: <owner>/vaultlint@v1
+  - uses: Keerthivasan-Venkitajalam/vaultlint@v1
     with:
       files: contracts/*.sol
       fail-on: high
@@ -161,7 +161,7 @@ A note on the ERC-4626 suite: the first version of the suite started its fuzz te
 
 To get forge on Windows: download `foundry_v*_win32_amd64.zip` from the [Foundry releases](https://github.com/foundry-rs/foundry/releases), check its `.sha256`, and extract it to `.tools/foundry/`. Then `.tools/foundry/forge.exe test` runs the suites in `forge-test/` (see `foundry.toml`).
 
-- **Packaging:** `npm pack` gives a 17 kB package; installed into an empty folder, `npx vaultlint` reports the flawed fixtures (exit 1, valid SARIF 2.1.0 with 12 results) and passes the safe one (exit 0).
+- **Packaging:** `npm pack` gives a 17 kB package; installed into an empty folder, `npx --package vaultlint-fhe vaultlint` reports the flawed fixtures (exit 1, valid SARIF 2.1.0 with 12 results) and passes the safe one (exit 0).
 
 ## Limits
 

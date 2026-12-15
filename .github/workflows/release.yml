@@ -35,7 +35,13 @@ jobs:
         with:
           subject-path: vaultlint-*.tgz
       # Trusted publishing (OIDC): configure this repository and workflow on npmjs.com; no token is stored.
-      - run: npm publish --provenance --access public
+      - name: Publish (skipped when this version is already on npm)
+        run: |
+          if npm view "$(node -p 'require("./package.json").name')@$(node -p 'require("./package.json").version')" version >/dev/null 2>&1; then
+            echo "Already on npm"
+          else
+            npm publish --provenance --access public
+          fi
       - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           files: vaultlint-*.tgz
