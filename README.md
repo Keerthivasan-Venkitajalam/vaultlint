@@ -13,7 +13,7 @@ Finds the vault bugs general tools miss in Zama fhEVM, ERC-4626 and ERC-7540 con
 [![SARIF](https://img.shields.io/badge/SARIF-code%20scanning-6E40C9?style=for-the-badge)](#use)
 [![Foundry](https://img.shields.io/badge/Foundry-tests-F05032?style=for-the-badge)](#use)
 [![CI](https://img.shields.io/github/actions/workflow/status/Keerthivasan-Venkitajalam/vaultlint/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Keerthivasan-Venkitajalam/vaultlint/actions/workflows/ci.yml)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Keerthivasan-Venkitajalam/vaultlint)
+[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-1F6FEB?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik00IDRoMTF2MmgtMTF6TTQgOWgxNnYyaC0xNnpNNCAxNGgxNnYyaC0xNnpNNCAxOWgxMXYyaC0xMXoiLz48L3N2Zz4=&logoColor=white)](https://deepwiki.com/Keerthivasan-Venkitajalam/vaultlint)
 
 **[Try the playground](https://keerthivasan-venkitajalam.github.io/vaultlint/)** • [Rules](#rules) • [Use](#use) • [Verified](#verified) • [Limits](#limits)
 
