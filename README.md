@@ -6,7 +6,7 @@
 
 Finds the vault bugs general tools miss in Zama fhEVM, ERC-4626 and ERC-7540 contracts, patches the mechanical ones, and writes Foundry tests that prove the fixes hold.
 
-[![version](https://img.shields.io/badge/version-1.3.0-blue?style=for-the-badge)](CHANGELOG.md)
+[![npm](https://img.shields.io/npm/v/vaultlint-fhe?style=for-the-badge&logo=npm&label=npm%20vaultlint-fhe&color=CB3837)](https://www.npmjs.com/package/vaultlint-fhe)
 [![license](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Solidity](https://img.shields.io/badge/Solidity-0.8-363636?style=for-the-badge&logo=solidity&logoColor=white)](https://soliditylang.org)
@@ -126,7 +126,7 @@ steps:
       fail-on: high
 ```
 
-`action.yml` runs the published npm package once and uses every report it writes: SARIF goes to code scanning (findings appear inline on pull requests), a Markdown table goes to the run's summary page, the HTML report is attached to the run as the `vaultlint-report` artifact (`html-report: false` to skip), the text report goes to the log, and the job fails at the chosen severity. It needs `vaultlint` published to npm (`npm publish`; the package is 17 kB, one bundled file plus `solc`).
+`action.yml` runs the published npm package once and uses every report it writes: SARIF goes to code scanning (findings appear inline on pull requests), a Markdown table goes to the run's summary page, the HTML report is attached to the run as the `vaultlint-report` artifact (`html-report: false` to skip), the text report goes to the log, and the job fails at the chosen severity. The package is [`vaultlint-fhe` on npm](https://www.npmjs.com/package/vaultlint-fhe) (17 kB, one bundled file plus `solc`), published by the release workflow with a provenance statement.
 
 ### Property tests for your vault
 
