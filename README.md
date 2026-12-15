@@ -15,7 +15,7 @@ Finds the vault bugs general tools miss in Zama fhEVM, ERC-4626 and ERC-7540 con
 [![CI](https://img.shields.io/github/actions/workflow/status/Keerthivasan-Venkitajalam/vaultlint/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Keerthivasan-Venkitajalam/vaultlint/actions/workflows/ci.yml)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Keerthivasan-Venkitajalam/vaultlint)
 
-[Rules](#rules) • [Use](#use) • [Verified](#verified) • [Limits](#limits)
+**[Try the playground](https://keerthivasan-venkitajalam.github.io/vaultlint/)** • [Rules](#rules) • [Use](#use) • [Verified](#verified) • [Limits](#limits)
 
 </div>
 
