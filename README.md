@@ -1,4 +1,25 @@
+<div align="center">
+
 # vaultlint
+
+### Static analysis for confidential and tokenized vaults
+
+Finds the vault bugs general tools miss in Zama fhEVM, ERC-4626 and ERC-7540 contracts, patches the mechanical ones, and writes Foundry tests that prove the fixes hold.
+
+[![version](https://img.shields.io/badge/version-1.3.0-blue?style=for-the-badge)](CHANGELOG.md)
+[![license](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Solidity](https://img.shields.io/badge/Solidity-0.8-363636?style=for-the-badge&logo=solidity&logoColor=white)](https://soliditylang.org)
+[![SARIF](https://img.shields.io/badge/SARIF-code%20scanning-6E40C9?style=for-the-badge)](#use)
+[![Foundry](https://img.shields.io/badge/Foundry-tests-F05032?style=for-the-badge)](#use)
+[![CI](https://img.shields.io/github/actions/workflow/status/Keerthivasan-Venkitajalam/vaultlint/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Keerthivasan-Venkitajalam/vaultlint/actions/workflows/ci.yml)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Keerthivasan-Venkitajalam/vaultlint)
+
+[Rules](#rules) • [Use](#use) • [Verified](#verified) • [Limits](#limits)
+
+</div>
+
+---
 
 Defensive static analysis for **confidential (Zama fhEVM) vaults**, **ERC-4626 vaults** and **ERC-7540 asynchronous vaults**, plus a generator for Foundry property tests. Point it at your own contracts before deployment or in CI; it reports the vault-specific mistakes that general tools such as Slither don't model.
 
