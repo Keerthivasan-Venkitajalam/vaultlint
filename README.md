@@ -43,6 +43,7 @@ vaultlint is defensive by design: it finds flaws, suggests fixes, and tests that
 | `7984-SILENT` | critical | A vault pulls ERC-7984 confidential tokens with `confidentialTransferFrom(…, address(this), amount)` and credits `amount` (or drops the result) instead of the returned handle: ERC-7984 transfers move zero rather than revert when the sender lacks funds |
 | `FHE-HANDLE-AUTH` | high | Public function takes an encrypted handle and uses it without `FHE.isSenderAllowed` |
 | `FHE-ACL-GRANT` | high | `FHE.allow` lets a caller-chosen account read another holder's ciphertext |
+| `FHE-BALANCE-DISCLOSED` | high | `FHE.makePubliclyDecryptable` on a per-account balance held in a mapping discloses that holder's balance to everyone |
 | `FHE-UNDERFLOW` | high | `FHE.sub` stored without a compare-and-select guard (wraps silently) |
 | `FHE-DECRYPT-HANDLES` | high | Decryption proof verified for handles the caller supplies |
 | `4626-DONATION` | high | `totalAssets()` = `asset.balanceOf(address(this))` (donation / inflation attack) |

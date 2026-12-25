@@ -44,6 +44,12 @@ export const RULES: Rule[] = [
     help: 'FHE.allow gives a caller-chosen account access to a ciphertext that does not belong to the caller (not keyed by msg.sender or by that same account), with no access control. That discloses balances. Only let holders share their own values, or restrict the function.',
   },
   {
+    id: 'FHE-BALANCE-DISCLOSED',
+    severity: 'high',
+    title: 'Per-account confidential balance made publicly decryptable',
+    help: "FHE.makePubliclyDecryptable marks a ciphertext as decryptable by anyone, permanently. Applied to a per-account balance held in a mapping, it discloses that holder's balance to the whole network - the confidentiality the vault exists to protect. Only make aggregates or values the protocol means to reveal publicly decryptable; to let a holder read their own balance, grant FHE.allow(value, holder) and have them decrypt it privately.",
+  },
+  {
     id: 'FHE-UNDERFLOW',
     severity: 'high',
     title: 'Encrypted subtraction without an underflow guard',
@@ -277,6 +283,7 @@ export function audit(result: CompileResult, targetFiles: string[]): Finding[] {
         checkHandleAuth(ctx);
         checkAllowThis(ctx);
         checkAclGrant(ctx);
+        checkPublicDisclosure(ctx);
         checkArithmetic(ctx);
         checkDecryption(ctx);
         checkRounding(ctx);
@@ -347,6 +354,32 @@ function checkAclGrant({ src, fn, stateVars, fheName, add }: Ctx) {
     const ownedByGrantee = [...referencedIds(value)].some((id) => accountRefs.has(id) && id !== root);
     if (!ownedByCaller && !ownedByGrantee)
       add('FHE-ACL-GRANT', c, `FHE.allow(${valueText}, ${text(src.content, account)}) lets the caller choose who can read another holder's ciphertext.`);
+  }
+}
+
+/** True if an lvalue reaches its root variable through at least one index: a per-key value such as `_shares[holder]`. */
+function isIndexed(n: Node | undefined): boolean {
+  while (n) {
+    if (n.nodeType === 'IndexAccess') return true;
+    if (n.nodeType === 'MemberAccess') n = n.expression;
+    else return false;
+  }
+  return false;
+}
+
+/**
+ * A per-account confidential balance made publicly decryptable. FHE.makePubliclyDecryptable on a
+ * value the whole protocol may reveal (an aggregate, a settled withdrawal amount) is fine; on a
+ * holder's balance kept in a mapping it discloses that holder's balance to everyone, irreversibly.
+ */
+function checkPublicDisclosure({ src, fn, stateVars, fheName, add }: Ctx) {
+  for (const c of calls(fn.body)) {
+    if (fheName(c) !== 'makePubliclyDecryptable') continue;
+    const value = operands(c)[0];
+    if (!value || !isEncrypted(typeOf(value)) || !isIndexed(value)) continue;
+    const root = rootDeclaration(value);
+    if (root !== undefined && stateVars.has(root))
+      add('FHE-BALANCE-DISCLOSED', c, `FHE.makePubliclyDecryptable(${text(src.content, value)}) exposes a holder's confidential balance to everyone.`);
   }
 }
 

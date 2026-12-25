@@ -51,6 +51,7 @@ describe('detectors', () => {
         'ERC20-UNCHECKED ConfidentialVaultFlawed.deposit',
         'FHE-ACL-GRANT ConfidentialVaultFlawed.grantView',
         'FHE-ALLOW-THIS ConfidentialVaultFlawed.deposit',
+        'FHE-BALANCE-DISCLOSED ConfidentialVaultFlawed.discloseBalance',
         'FHE-DECRYPT-HANDLES ConfidentialVaultFlawed.finalizeWithdraw',
         'FHE-DECRYPT-REPLAY ConfidentialVaultFlawed.finalizeWithdraw',
         'FHE-DECRYPT-UNVERIFIED ConfidentialVaultFlawed.finalizeUnverified',
@@ -145,6 +146,14 @@ describe('fhEVM library calls', () => {
       expect(r.errors).toEqual([]);
       return audit(r, ['V.sol']);
     });
+  const vault = (body: string) => `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+import {FHE as F, euint64, ebool} from "@fhevm/solidity/lib/FHE.sol";
+contract V {
+  using F for *;
+  mapping(address => euint64) shares;
+${body}
+}`;
 
   it('are recognised without loading the syntax trees of the fhEVM library', () => {
     const r = compileSources(solc, { 'V.sol': readFileSync('fixtures/ConfidentialVaultFlawed.sol', 'utf8') }, readImport);
@@ -156,14 +165,6 @@ describe('fhEVM library calls', () => {
   });
 
   it('are understood when attached to the value (using FHE for …) or imported under another name', () => {
-    const vault = (body: string) => `// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
-import {FHE as F, euint64, ebool} from "@fhevm/solidity/lib/FHE.sol";
-contract V {
-  using F for *;
-  mapping(address => euint64) shares;
-${body}
-}`;
     const [flawed, quick] = both(
       vault(`  function send(address to, euint64 amount) external {
     shares[msg.sender] = shares[msg.sender].sub(amount);
@@ -196,6 +197,26 @@ ${body}
   }`),
     );
     expect(safe).toEqual([]);
+  });
+
+  it('flag a per-account balance made publicly decryptable, but not an aggregate or a settled amount', () => {
+    const [ref, quick] = both(
+      vault(`  euint64 total;
+  function leak(address holder) external {
+    F.makePubliclyDecryptable(shares[holder]);
+  }
+  function publishTotal() external {
+    F.makePubliclyDecryptable(total);
+  }
+  function settle() external {
+    euint64 due = shares[msg.sender].add(F.asEuint64(0));
+    F.makePubliclyDecryptable(due);
+  }`),
+    );
+    expect(quick).toEqual(ref);
+    const disclosed = ref.filter((f) => f.rule === 'FHE-BALANCE-DISCLOSED');
+    expect(disclosed.map((f) => f.function)).toEqual(['leak']);
+    expect(disclosed[0].message).toContain('shares[holder]');
   });
 });
 
@@ -403,7 +424,7 @@ describe('CLI', () => {
   it('fails the build on high-severity findings and passes clean contracts', () => {
     const flawed = run('audit', 'fixtures/ConfidentialVaultFlawed.sol', '--format', 'json');
     expect(flawed.status).toBe(1);
-    expect(JSON.parse(flawed.stdout).findings.length).toBe(12);
+    expect(JSON.parse(flawed.stdout).findings.length).toBe(13);
     const safe = run('audit', 'fixtures/ConfidentialVaultSafe.sol');
     expect(safe.status).toBe(0);
     expect(safe.stdout).toContain('No findings');
