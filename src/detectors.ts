@@ -1,6 +1,8 @@
 import { collect, isEncrypted, offsetOf, referencedIds, rootDeclaration, text, typeOf, walk, type Node } from './ast';
 import { lineOf, type CompileResult, type CompiledSource } from './compile-core';
 import type { Fix } from './fixes';
+import { checkInvertedPrice, checkVault } from './vaults';
+import { bound, calls, expand, isPublic, params, refersTo, type Scope } from './scope';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -44,6 +46,12 @@ export const RULES: Rule[] = [
     help: 'FHE.allow gives a caller-chosen account access to a ciphertext that does not belong to the caller (not keyed by msg.sender or by that same account), with no access control. That discloses balances. Only let holders share their own values, or restrict the function.',
   },
   {
+    id: 'FHE-BALANCE-DISCLOSED',
+    severity: 'high',
+    title: 'Per-account confidential balance made publicly decryptable',
+    help: "FHE.makePubliclyDecryptable marks a ciphertext as decryptable by anyone, permanently. Applied to a per-account balance held in a mapping, it discloses that holder's balance to the whole network - the confidentiality the vault exists to protect. Only make aggregates or values the protocol means to reveal publicly decryptable; to let a holder read their own balance, grant FHE.allow(value, holder) and have them decrypt it privately.",
+  },
+  {
     id: 'FHE-UNDERFLOW',
     severity: 'high',
     title: 'Encrypted subtraction without an underflow guard',
@@ -84,6 +92,54 @@ export const RULES: Rule[] = [
     severity: 'medium',
     title: 'No virtual-share offset (inflation attack mitigation)',
     help: 'The vault inherits OpenZeppelin ERC4626 with the default _decimalsOffset() of 0. Override it (e.g. return 6) so an inflation attack costs the attacker far more than it can take from depositors.',
+  },
+  {
+    id: '4626-AUTH',
+    severity: 'critical',
+    title: 'Anyone can withdraw for any owner',
+    help: 'withdraw(assets, receiver, owner) and redeem(shares, receiver, owner) burn the shares of `owner` and pay `receiver`. EIP-4626 allows this only for the owner, or for a caller the owner approved. Overrides often lose the check: add `if (msg.sender != owner) _spendAllowance(owner, msg.sender, shares);`, or finish with super._withdraw(…), which does it.',
+  },
+  {
+    id: '4626-UNPAID',
+    severity: 'critical',
+    title: 'Shares are minted without taking the assets',
+    help: 'Every public way in (deposit and mint) has to collect the assets before it mints. When _deposit is overridden for one route, the inherited mint() or deposit() still reaches it. Pull the assets inside _deposit itself, or close the other route.',
+  },
+  {
+    id: '4626-NAV',
+    severity: 'high',
+    title: 'Share price counts tokens anyone can send in, at a quoted price',
+    help: "The vault values another token by its live balance and a quote (an oracle, an exchange rate, another vault's convertToAssets). Anyone can transfer that token in, or stake it on the vault's behalf, and the share price jumps at once. If the token can be bought for less than the quote says, that is a profit taken from the other depositors. Count only what the vault itself put there (keep the amount in storage), or cap how far the share price may move at a time.",
+  },
+  {
+    id: '4626-UNBURNED',
+    severity: 'critical',
+    title: 'Pays out for shares it does not take',
+    help: 'Every way out has to burn the shares it pays for, before it pays. Check emergency exits too: they are written last and tested least.',
+  },
+  {
+    id: '4626-CALLDATA',
+    severity: 'high',
+    title: 'Runs a call the caller wrote',
+    help: 'A public function that forwards bytes from its caller to another contract acts with the rights of the vault. Restrict who may call it, or build the call inside the contract from checked values (route, recipient, minimum amount).',
+  },
+  {
+    id: '4626-SPOT',
+    severity: 'high',
+    title: "Share value read from a pool's current state",
+    help: 'get_dy, calc_withdraw_one_coin, getReserves, slot0 and their like answer for this very moment, and a flash loan decides what that is. Value positions with an independent price and compare it with the pool, or use a time-weighted one.',
+  },
+  {
+    id: '4626-SLIPPAGE',
+    severity: 'medium',
+    title: 'Anyone can make it trade at any price',
+    help: 'A harvest that everyone may call must not accept zero as the minimum. Derive the minimum from an independent price, or let only a keeper with a private route call it.',
+  },
+  {
+    id: '4626-INVERTED',
+    severity: 'high',
+    title: 'Inverted price can round down to zero',
+    help: 'A constant divided by a price becomes zero as soon as the price passes that constant, and a zero exchange rate turns every solvency check into a pass. Require the result to be greater than zero, and bound the price before dividing.',
   },
   {
     id: '4626-ROUNDING',
@@ -141,69 +197,14 @@ interface Ctx {
   fn: Node;
   stateVars: Map<number, Node>;
   fheName: (call: Node) => string | undefined;
+  /** The contract, or one it inherits from, works with fhEVM ciphertexts. */
+  confidential: boolean;
   add: (rule: string, at: Node, message?: string) => void;
   /** The function body plus the modifiers and internal helpers that run with it. */
   scopes: Scope[];
   /** Source text of any node, whichever file it is in. */
   nodeText: (n: Node) => string;
 }
-
-/**
- * A body that runs as part of a function. `names` maps the body's parameter
- * names to the caller's argument text, `alias` maps its parameter ids to the
- * analysed function's own declarations they are bound to.
- */
-interface Scope {
-  body: Node;
-  names: Map<string, string>;
-  alias: Map<number, number>;
-}
-
-const MAX_DEPTH = 3;
-
-/** The function's own body, its modifiers, and internal/private functions it calls (transitively), with argument bindings. */
-function expand(fn: Node, byId: Map<number, Node>, nodeText: (n: Node) => string): Scope[] {
-  const root: Scope = { body: fn.body, names: new Map(), alias: new Map() };
-  const out = [root];
-  const seen = new Set<string>();
-  const enter = (callee: Node | undefined, args: Node[], parent: Scope, depth: number) => {
-    if (!callee?.body || depth > MAX_DEPTH) return;
-    const key = `${callee.id}|${args.map(nodeText).join(',')}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    const names = new Map<string, string>();
-    const alias = new Map<number, number>();
-    (callee.parameters?.parameters ?? []).forEach((p: Node, i: number) => {
-      const a = args[i];
-      if (!a) return;
-      let t = nodeText(a);
-      for (const [n, v] of parent.names) t = t.replace(new RegExp(`\\b${n}\\b`, 'g'), v);
-      names.set(p.name, t);
-      for (const id of referencedIds(a)) alias.set(p.id, parent.alias.get(id) ?? id);
-    });
-    const scope = { body: callee.body, names, alias };
-    out.push(scope);
-    scan(scope, depth + 1);
-  };
-  const scan = (scope: Scope, depth: number) => {
-    for (const c of collect(scope.body, (n) => n.nodeType === 'FunctionCall' && n.expression?.nodeType === 'Identifier')) {
-      const d = byId.get(c.expression.referencedDeclaration);
-      if (d?.nodeType === 'FunctionDefinition' && (d.visibility === 'internal' || d.visibility === 'private')) enter(d, c.arguments ?? [], scope, depth);
-    }
-  };
-  for (const m of fn.modifiers ?? []) {
-    const d = byId.get(m.modifierName?.referencedDeclaration);
-    if (d?.nodeType === 'ModifierDefinition') enter(d, m.arguments ?? [], root, 1);
-  }
-  scan(root, 1);
-  return out;
-}
-
-/** Text of a node with a scope's parameter names replaced by the caller's arguments. */
-const bound = (scope: Scope, t: string) => {
-  for (const [n, v] of scope.names) t = t.replace(new RegExp(`\\b${n}\\b`, 'g'), v);
-  return t;
-};
 
 /** Operands of an FHE library call, written `FHE.add(a, b)` or, with `using FHE for …`, `a.add(b)`. */
 function operands(call: Node): Node[] {
@@ -212,11 +213,15 @@ function operands(call: Node): Node[] {
   return receiver && !typeOf(receiver).startsWith('type(library') ? [receiver, ...args] : args;
 }
 
-/** True if `id` is the declaration `target`, directly or through a helper's parameter binding. */
-const refersTo = (scopes: Scope[], id: number, target: number) => id === target || scopes.some((s) => s.alias.get(id) === target);
+export interface AuditOptions {
+  /** Contracts to leave out by name: library code inside a flattened file. */
+  skip?: (contract: string) => boolean;
+  /** The contract that was deployed, when that is known. Rules about a whole vault then leave out its older bases. */
+  main?: string;
+}
 
 /** Runs every detector over the contracts defined in `targetFiles`. */
-export function audit(result: CompileResult, targetFiles: string[]): Finding[] {
+export function audit(result: CompileResult, targetFiles: string[], options: AuditOptions = {}): Finding[] {
   const findings: Finding[] = [];
   const byId = new Map<number, Node>();
   for (const s of Object.values(result.sources)) walk(s.ast, (n) => byId.set(n.id, n));
@@ -250,10 +255,12 @@ export function audit(result: CompileResult, targetFiles: string[]): Finding[] {
   for (const file of targetFiles) {
     const src = result.sources[file];
     if (!src) continue;
-    for (const contract of collect(src.ast, (n) => n.nodeType === 'ContractDefinition' && n.contractKind === 'contract')) {
+    for (const contract of collect(src.ast, (n) => n.nodeType === 'ContractDefinition' && n.contractKind === 'contract' && !options.skip?.(n.name))) {
       const bases = (contract.linearizedBaseContracts as number[]).map((id) => byId.get(id)).filter(Boolean) as Node[];
       const stateVars = new Map<number, Node>();
       for (const b of bases) for (const v of b.nodes) if (v.nodeType === 'VariableDeclaration' && v.stateVariable) stateVars.set(v.id, v);
+
+      const confidential = bases.some((b) => calls(b).some((c) => fheName(c)));
 
       const report = (rule: string, at: Node, fn?: Node, message?: string) =>
         findings.push({
@@ -267,16 +274,16 @@ export function audit(result: CompileResult, targetFiles: string[]): Finding[] {
           function: fn?.name || fn?.kind,
         });
 
-      checkErc4626(src, contract, bases, report);
       checkAsyncPreview(contract, bases, report, nodeText);
 
       for (const fn of contract.nodes as Node[]) {
         if (fn.nodeType !== 'FunctionDefinition' || !fn.body) continue;
-        const scopes = expand(fn, byId, nodeText);
-        const ctx: Ctx = { src, contract, fn, stateVars, fheName, scopes, nodeText, add: (rule, at, message) => report(rule, at, fn, message) };
+        const scopes = expand(fn, byId, nodeText, bases);
+        const ctx: Ctx = { src, contract, fn, stateVars, fheName, confidential, scopes, nodeText, add: (rule, at, message) => report(rule, at, fn, message) };
         checkHandleAuth(ctx);
         checkAllowThis(ctx);
         checkAclGrant(ctx);
+        checkPublicDisclosure(ctx);
         checkArithmetic(ctx);
         checkDecryption(ctx);
         checkRounding(ctx);
@@ -285,16 +292,66 @@ export function audit(result: CompileResult, targetFiles: string[]): Finding[] {
         checkAsyncAuth(ctx);
         check7984(ctx);
         checkRateOracle(ctx);
+        checkInvertedPrice(fn, byId, nodeText, ctx.add);
       }
     }
   }
-  const order: Severity[] = ['critical', 'high', 'medium', 'low'];
-  return findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.file.localeCompare(b.file) || a.line - b.line);
-}
 
-const isPublic = (fn: Node) => fn.visibility === 'public' || fn.visibility === 'external';
-const params = (fn: Node): Node[] => fn.parameters?.parameters ?? [];
-const calls = (n: Node) => collect(n, (x) => x.nodeType === 'FunctionCall');
+  // Rules about a whole vault look at what can be deployed: contracts that are not abstract, or that nothing else inherits.
+  const isTarget = new Set(targetFiles);
+  const pathByIndex = new Map(Object.values(result.sources).map((s) => [String(s.ast.src).split(':')[2], s]));
+  const sourceOf = (n: Node) => pathByIndex.get(n.src.split(':')[2]);
+  const candidates = targetFiles.flatMap((f) =>
+    result.sources[f]
+      ? collect(result.sources[f].ast, (n) => n.nodeType === 'ContractDefinition' && n.contractKind === 'contract' && !options.skip?.(n.name))
+      : [],
+  );
+  const inherited = new Set(candidates.flatMap((c) => (c.linearizedBaseContracts as number[]).slice(1)));
+  const reported = new Set<string>();
+  for (const contract of candidates.filter((c) => !inherited.has(c.id) || (options.main ? c.name === options.main : !c.abstract))) {
+    const bases = (contract.linearizedBaseContracts as number[]).map((id) => byId.get(id)).filter(Boolean) as Node[];
+    checkVault({
+      contract,
+      bases,
+      byId,
+      nodeText,
+      own: (n) => {
+        const s = sourceOf(n);
+        const holder = byId.get(n.scope);
+        return !!s && isTarget.has(s.path) && !(holder?.nodeType === 'ContractDefinition' && options.skip?.(holder.name));
+      },
+      report: (rule, at, fn, message, severity) => {
+        const s = sourceOf(at)!;
+        const key = `${rule}|${at.src}`;
+        if (reported.has(key)) return;
+        reported.add(key);
+        const holder = fn && byId.get(fn.scope);
+        findings.push({
+          rule,
+          severity: severity ?? RULE[rule].severity,
+          title: RULE[rule].title,
+          message: message ?? RULE[rule].title,
+          file: s.path,
+          line: lineOf(s, at.src),
+          contract: holder?.name ?? contract.name,
+          function: fn?.name || fn?.kind,
+        });
+      },
+    });
+  }
+  const order: Severity[] = ['critical', 'high', 'medium', 'low'];
+  // `// vaultlint-ignore 4626-NAV: only the vault can hold this token`, on the line or the one above it.
+  const ignored = (f: Finding) => {
+    const lines = result.sources[f.file].content.split('\n');
+    return [lines[f.line - 1], lines[f.line - 2]].some((l) => {
+      const m = /\/\/\s*vaultlint-ignore\s+([\w-]+(?:\s*,\s*[\w-]+)*)\s*:\s*\S/.exec(l ?? '');
+      return !!m && m[1].split(/\s*,\s*/).includes(f.rule);
+    });
+  };
+  return findings
+    .filter((f) => !ignored(f))
+    .sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.file.localeCompare(b.file) || a.line - b.line);
+}
 
 function checkHandleAuth({ fn, fheName, scopes, add }: Ctx) {
   if (!isPublic(fn)) return;
@@ -350,6 +407,32 @@ function checkAclGrant({ src, fn, stateVars, fheName, add }: Ctx) {
   }
 }
 
+/** True if an lvalue reaches its root variable through at least one index: a per-key value such as `_shares[holder]`. */
+function isIndexed(n: Node | undefined): boolean {
+  while (n) {
+    if (n.nodeType === 'IndexAccess') return true;
+    if (n.nodeType === 'MemberAccess') n = n.expression;
+    else return false;
+  }
+  return false;
+}
+
+/**
+ * A per-account confidential balance made publicly decryptable. FHE.makePubliclyDecryptable on a
+ * value the whole protocol may reveal (an aggregate, a settled withdrawal amount) is fine; on a
+ * holder's balance kept in a mapping it discloses that holder's balance to everyone, irreversibly.
+ */
+function checkPublicDisclosure({ src, fn, stateVars, fheName, add }: Ctx) {
+  for (const c of calls(fn.body)) {
+    if (fheName(c) !== 'makePubliclyDecryptable') continue;
+    const value = operands(c)[0];
+    if (!value || !isEncrypted(typeOf(value)) || !isIndexed(value)) continue;
+    const root = rootDeclaration(value);
+    if (root !== undefined && stateVars.has(root))
+      add('FHE-BALANCE-DISCLOSED', c, `FHE.makePubliclyDecryptable(${text(src.content, value)}) exposes a holder's confidential balance to everyone.`);
+  }
+}
+
 function checkArithmetic({ src, fn, stateVars, fheName, add }: Ctx) {
   // Provenance of operands: locals assigned from FHE.select, and caller-supplied
   // ciphertexts (encrypted parameters and FHE.fromExternal results). An address
@@ -393,7 +476,7 @@ function checkArithmetic({ src, fn, stateVars, fheName, add }: Ctx) {
   }
 }
 
-function checkDecryption({ src, fn, stateVars, fheName, scopes, add }: Ctx) {
+function checkDecryption({ src, fn, stateVars, fheName, scopes, confidential, add }: Ctx) {
   const bytesParams = params(fn).filter((p) => /^bytes( calldata| memory)?$/.test(typeOf(p)));
   const bytesIds = new Set(bytesParams.map((p) => p.id));
   const verifies = calls(fn.body).filter((c) => fheName(c) === 'checkSignatures');
@@ -405,7 +488,8 @@ function checkDecryption({ src, fn, stateVars, fheName, scopes, add }: Ctx) {
       c.arguments[0]?.nodeType === 'Identifier' &&
       bytesIds.has(c.arguments[0].referencedDeclaration),
   );
-  if (decodes.length && !verifies.length)
+  // Any contract may decode bytes; the results of a decryption arrive in one that works with ciphertexts.
+  if (decodes.length && !verifies.length && fn.kind !== 'constructor' && confidential)
     add('FHE-DECRYPT-UNVERIFIED', decodes[0], `Cleartexts in "${text(src.content, decodes[0].arguments[0])}" are decoded without FHE.checkSignatures.`);
 
   const paramIds = new Set(params(fn).map((p) => p.id));
@@ -431,11 +515,20 @@ function checkRounding({ src, fn, add }: Ctx) {
   const expectUp = ROUND_UP_FNS.has(fn.name);
   const expectDown = ROUND_DOWN_FNS.has(fn.name);
   if (!expectUp && !expectDown) return;
-  for (const m of collect(fn.body, (n) => n.nodeType === 'MemberAccess' && typeOf(n).startsWith('enum Math.Rounding'))) {
+  // Only the amount the function answers with is bound by the standard; vaults round other bookkeeping as they need to.
+  const answers = new Set<number>((fn.returnParameters?.parameters ?? []).map((p: Node) => p.id));
+  for (const r of collect(fn.body, (n) => n.nodeType === 'Return')) for (const id of referencedIds(r.expression ?? r)) answers.add(id);
+  walk(fn.body, (m, parents) => {
+    if (m.nodeType !== 'MemberAccess' || !typeOf(m).startsWith('enum Math.Rounding')) return;
     const mode = m.memberName as string;
-    if ((expectUp && FLOOR.has(mode)) || (expectDown && CEIL.has(mode)))
-      add('4626-ROUNDING', m, `${fn.name} uses ${text(src.content, m)}; EIP-4626 requires rounding ${expectUp ? 'up' : 'down'} here.`);
-  }
+    if (!((expectUp && FLOOR.has(mode)) || (expectDown && CEIL.has(mode)))) return;
+    const into = parents.findLast((n) => ['Return', 'Assignment', 'VariableDeclarationStatement'].includes(n.nodeType));
+    const answer =
+      into?.nodeType === 'Return' ||
+      (into?.nodeType === 'Assignment' && answers.has(rootDeclaration(into.leftHandSide) ?? -1)) ||
+      (into?.nodeType === 'VariableDeclarationStatement' && (into.declarations ?? []).some((d: Node | null) => d && answers.has(d.id)));
+    if (answer) add('4626-ROUNDING', m, `${fn.name} uses ${text(src.content, m)}; EIP-4626 requires rounding ${expectUp ? 'up' : 'down'} here.`);
+  });
 }
 
 function checkErc20({ src, fn, add }: Ctx) {
@@ -481,23 +574,6 @@ function checkReentrancy({ fn, stateVars, add }: Ctx, byId: Map<number, Node>) {
       (n.nodeType === 'UnaryOperation' && n.operator === 'delete' && stateVars.has(rootDeclaration(n.subExpression) ?? -1)),
   ).filter((n) => offsetOf(n) > first);
   if (writesAfter.length) add('REENTRANCY', sends[0], 'Value is sent before state is updated, and the function has no reentrancy guard.');
-}
-
-function checkErc4626(src: CompiledSource, contract: Node, bases: Node[], report: (rule: string, at: Node, fn?: Node, message?: string) => void) {
-  const isOz4626 = bases.some((b) => b.name === 'ERC4626' && b.id !== contract.id);
-  const fns = (contract.nodes as Node[]).filter((n) => n.nodeType === 'FunctionDefinition');
-  const totalAssets = fns.find((f) => f.name === 'totalAssets' && f.body);
-  if (totalAssets) {
-    const balanceOfThis = calls(totalAssets.body).find(
-      (c) => c.expression?.memberName === 'balanceOf' && c.arguments.length === 1 && /^address\(this\)$/.test(text(src.content, c.arguments[0])),
-    );
-    if (balanceOfThis) report('4626-DONATION', balanceOfThis, totalAssets);
-  }
-  if (isOz4626) {
-    const ownBases = bases.filter((b) => b.name !== 'ERC4626');
-    const hasOffset = ownBases.some((b) => b.nodes.some((n: Node) => n.nodeType === 'FunctionDefinition' && n.name === '_decimalsOffset'));
-    if (!hasOffset) report('4626-OFFSET', contract, undefined, `${contract.name} inherits ERC4626 without overriding _decimalsOffset().`);
-  }
 }
 
 // ---------- ERC-7540 asynchronous vaults ----------
@@ -614,8 +690,8 @@ function check7984({ fn, stateVars, nodeText, add }: Ctx) {
 
 // ---------- ERC-4626 exchange rate as an oracle ----------
 
-const RATE_FNS = new Set(['convertToAssets', 'previewRedeem', 'pricePerShare', 'getPricePerFullShare', 'getRate', 'exchangeRate']);
-const PRICING = /price|valu|collateral|health|oracle|ltv|borrow|liquidat|answer|rate/i;
+const RATE_FNS = /^(convertTo[A-Z]\w*|convert[A-Z][A-Z]\w*|previewRedeem|pricePerShare|getPricePerFullShare|getRate|exchangeRate)$/;
+const PRICING = /price|valu|collateral|health|oracle|ltv|borrow|liquidat|answer|rate|feed|rounddata/i;
 
 /**
  * A live ERC-4626 rate read from another contract in a pricing context, and not bounded by a
@@ -632,7 +708,7 @@ function checkRateOracle({ fn, contract, nodeText, add }: Ctx) {
       (m) => [...referencedIds(m)].some((id) => ids.has(id)) || collect(m, (x) => x === call).length > 0,
     );
   walk(fn.body, (c, parents) => {
-    if (c.nodeType !== 'FunctionCall' || c.expression?.nodeType !== 'MemberAccess' || !RATE_FNS.has(c.expression.memberName)) return;
+    if (c.nodeType !== 'FunctionCall' || c.expression?.nodeType !== 'MemberAccess' || !RATE_FNS.test(c.expression.memberName)) return;
     const target = c.expression.expression;
     if (!typeOf(target).startsWith('contract ') || nodeText(target) === 'this') return;
     const parent = parents[parents.length - 1];
@@ -640,4 +716,28 @@ function checkRateOracle({ fn, contract, nodeText, add }: Ctx) {
     if (bounded(new Set(local === undefined ? [] : [local]), c)) return;
     add('4626-ORACLE', c, `${nodeText(c.expression)}(…) is the vault's live exchange rate; a donation can move it within one transaction.`);
   });
+  // The same call made by hand: vault.staticcall(abi.encodeWithSignature("convertToAssets(uint256)", 1e18))
+  for (const c of calls(fn.body)) {
+    const signature = c.expression?.memberName === 'encodeWithSignature' ? String(c.arguments?.[0]?.value ?? '') : '';
+    if (RATE_FNS.test(signature.split('(')[0]))
+      add('4626-ORACLE', c, `${signature} is the vault's live exchange rate; a donation can move it within one transaction.`);
+  }
+  // The same rate worked out by hand: the vault's totalAssets() over its totalSupply().
+  const outside = (name: RegExp) =>
+    calls(fn.body).find(
+      (c) => c.expression?.nodeType === 'MemberAccess' && name.test(c.expression.memberName) && typeOf(c.expression.expression).startsWith('contract '),
+    );
+  const assets = outside(/^(totalAssets|totalUnderlying|getTotalPooledEther)$/);
+  const supply = outside(/^(totalSupply|totalShares|getTotalShares)$/);
+  if (!assets || !supply) return;
+  // Both from the same place, however it is cast.
+  const from = (c: Node) => {
+    const e = c.expression.expression as Node;
+    return nodeText(e.nodeType === 'FunctionCall' && e.kind === 'typeConversion' ? e.arguments[0] : e);
+  };
+  const locals = [assets, supply]
+    .map((c) => collect(fn.body, (n) => n.nodeType === 'VariableDeclarationStatement' && n.initialValue === c)[0]?.declarations?.[0]?.id)
+    .filter((id) => id !== undefined);
+  if (from(assets) !== from(supply) || from(assets) === 'this' || bounded(new Set(locals), assets)) return;
+  add('4626-ORACLE', assets, `${from(assets)}'s total assets over its supply is its live exchange rate; a donation can move it within one transaction.`);
 }

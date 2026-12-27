@@ -1,7 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { compile } from './compile';
+import { bundled, compile } from './compile';
+import type { Solc } from './compile-core';
+import { CHAINS, compileDeployed, fetchDeployed, deployedOptions, ownFiles } from './deployed';
+import { solcRelease } from './solc-release';
 import { audit, RULES, type Severity } from './detectors';
 import { applyFixes, suggestFix } from './fixes';
 import { asyncInvariantSuite } from './async-invariants';
@@ -11,6 +14,7 @@ import { toJson, toMarkdown, toSarif, toText } from './report';
 
 const USAGE = `vaultlint: defensive checks for confidential (fhEVM) and ERC-4626 vaults
 
+  vaultlint audit --address 0x… [--chain ethereum]     check a deployed contract, from its verified source
   vaultlint audit <file.sol>... [--include node_modules] [--remap prefix=path]
                   [--format text|json|sarif|html|markdown] [--out report] [--fail-on high]
                   [--sarif file] [--html file] [--markdown file]   (extra reports from the same run)
@@ -23,7 +27,7 @@ const USAGE = `vaultlint: defensive checks for confidential (fhEVM) and ERC-4626
 
 declare const __VERSION__: string | undefined;
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   if (command === '--version' || command === '-v') {
     console.log(typeof __VERSION__ === 'string' ? __VERSION__ : 'dev');
@@ -51,19 +55,40 @@ function main(argv: string[]): number {
         html: { type: 'string' },
         markdown: { type: 'string' },
         fix: { type: 'boolean', default: false },
+        address: { type: 'string' },
+        chain: { type: 'string', default: '1' },
       },
     });
-    if (!positionals.length) {
+    if (!values.address === !positionals.length) {
       console.error(USAGE);
       return 2;
     }
     const remappings = Object.fromEntries(values.remap!.map((r) => r.split('=') as [string, string]));
-    const keys = positionals.map((p) => relative(process.cwd(), resolve(p)).split(sep).join('/'));
+    if (values.address && values.fix) {
+      console.error('--fix changes files on disk; a deployed contract has none.');
+      return 2;
+    }
+    const chain = Number(CHAINS[values.chain!.toLowerCase()] ?? values.chain);
+    if (!Number.isInteger(chain)) {
+      console.error(`Unknown chain "${values.chain}". Use its number, or one of: ${Object.keys(CHAINS).join(', ')}.`);
+      return 2;
+    }
+    const deployed = values.address ? await fetchDeployed(values.address, chain) : undefined;
+    const keys = deployed ? ownFiles(deployed) : positionals.map((p) => relative(process.cwd(), resolve(p)).split(sep).join('/'));
+    let compiler: Solc = bundled;
+    if (deployed) {
+      const lines = [
+        `${deployed.name.slice(deployed.name.lastIndexOf(':') + 1)}  ${deployed.address}${deployed.proxy ? `, behind the proxy ${deployed.proxy}` : ''}`,
+        `solc ${deployed.compiler}, verified source from Sourcify, ${keys.length} of ${Object.keys(deployed.sources).length} files are its own`,
+      ];
+      console.error(`${lines.join('\n')}\n`);
+      if (!/^0\.[89]\./.test(deployed.compiler)) compiler = await solcRelease(deployed.compiler);
+    }
     const run = () => {
-      const result = compile(positionals, { includePaths: values.include, remappings });
-      const sources: Record<string, string> = Object.fromEntries(keys.map((k, i) => [k, readFileSync(positionals[i], 'utf8')]));
+      const result = deployed ? compileDeployed(compiler, deployed) : compile(positionals, { includePaths: values.include, remappings });
+      const sources: Record<string, string> = deployed ? deployed.sources : Object.fromEntries(keys.map((k, i) => [k, readFileSync(positionals[i], 'utf8')]));
       if (result.errors.length) return { result, findings: [], sources };
-      const findings = audit(result, keys);
+      const findings = audit(result, keys, deployed && deployedOptions(deployed));
       for (const f of findings) {
         const fix = sources[f.file] === undefined ? undefined : suggestFix(f, sources[f.file]);
         if (fix) f.fix = fix;
@@ -165,4 +190,12 @@ function main(argv: string[]): number {
   return command ? 2 : 0;
 }
 
-process.exitCode = main(process.argv.slice(2));
+main(process.argv.slice(2)).then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (e) => {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exitCode = 2;
+  },
+);

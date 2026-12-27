@@ -10,7 +10,7 @@ export default defineConfig({
       include: ['src/**'],
       reporter: ['text-summary', 'lcov'],
       // Ratchet: raise these when coverage improves; never lower them.
-      thresholds: { statements: 84, branches: 75, functions: 90, lines: 84 },
+      thresholds: { statements: 88, branches: 78, functions: 93, lines: 89 },
     },
   },
 });

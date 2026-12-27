@@ -2,9 +2,11 @@
 
 # vaultlint
 
-### Static analysis for confidential and tokenized vaults
+### Every vault looks fine in daylight
 
-Finds the vault bugs general tools miss in Zama fhEVM, ERC-4626 and ERC-7540 contracts, patches the mechanical ones, and writes Foundry tests that prove the fixes hold.
+Reads the Solidity behind a vault and lights up the line that drains it: ERC-4626, ERC-7540 and Zama fhEVM contracts, in your repository or already deployed.
+
+[![A printed banknote drawn from the address of YieldCore's vault. Under an ultraviolet lamp the two lines that lost $399,000 glow.](site/card.jpg)](https://keerthivasan-venkitajalam.github.io/vaultlint/)
 
 [![npm](https://img.shields.io/npm/v/vaultlint-fhe?style=for-the-badge&logo=npm&label=npm%20vaultlint-fhe&color=CB3837)](https://www.npmjs.com/package/vaultlint-fhe)
 [![license](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)](LICENSE)
@@ -15,13 +17,29 @@ Finds the vault bugs general tools miss in Zama fhEVM, ERC-4626 and ERC-7540 con
 [![CI](https://img.shields.io/github/actions/workflow/status/Keerthivasan-Venkitajalam/vaultlint/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Keerthivasan-Venkitajalam/vaultlint/actions/workflows/ci.yml)
 [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-1F6FEB?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik00IDRoMTF2MmgtMTF6TTQgOWgxNnYyaC0xNnpNNCAxNGgxNnYyaC0xNnpNNCAxOWgxMXYyaC0xMXoiLz48L3N2Zz4=&logoColor=white)](https://deepwiki.com/Keerthivasan-Venkitajalam/vaultlint)
 
-**[Try the playground](https://keerthivasan-venkitajalam.github.io/vaultlint/)** • [Rules](#rules) • [Use](#use) • [Verified](#verified) • [Limits](#limits)
+**[Hold a deployed vault up to it](https://keerthivasan-venkitajalam.github.io/vaultlint/#check)** • [Playground](https://keerthivasan-venkitajalam.github.io/vaultlint/playground/) • [Backtest](#backtest) • [Rules](#rules) • [Use](#use) • [Verified](#verified) • [Limits](#limits)
 
 </div>
 
 ---
 
 Defensive static analysis for **confidential (Zama fhEVM) vaults**, **ERC-4626 vaults** and **ERC-7540 asynchronous vaults**, plus a generator for Foundry property tests. Point it at your own contracts before deployment or in CI; it reports the vault-specific mistakes that general tools such as Slither don't model.
+
+## Backtest
+
+vaultlint was run on the exact source of 28 vaults that were robbed between 2020 and 2026, and on 22 that were not.
+
+| | caught |
+|---|---|
+| Hacks the rules had never seen, rules frozen beforehand | **2 of 19** |
+| All hacks, with the rules as they are today | **15 of 28** |
+| Live vaults with nothing critical or high | **20 of 22** |
+
+The first line is how well it guesses about something new. The second is how many of these mistakes it would stop from happening again. The thirteen it misses are mostly spread over several contracts, hidden in a setting, or not in the source at all. Every case, its source, and how the numbers were made: [docs/BACKTEST.md](docs/BACKTEST.md). `npm run backtest` repeats it.
+
+[![The film: 84 seconds, a lamp, and 28 robbed vaults.](promo/film/preview.gif)](https://keerthivasan-venkitajalam.github.io/vaultlint/#film)
+
+## How it works
 
 It compiles your contracts with `solc` (WebAssembly, no install) against your real dependencies and works on the typed AST, so library calls are resolved precisely (e.g. `FHE.sub` from `@fhevm/solidity` however it is imported) rather than matched as text.
 
@@ -39,17 +57,26 @@ vaultlint is defensive by design: it finds flaws, suggests fixes, and tests that
 | Rule | Severity | What it catches |
 |---|---|---|
 | `FHE-DECRYPT-UNVERIFIED` | critical | Cleartexts decoded from calldata without `FHE.checkSignatures` |
+| `4626-AUTH` | critical | `withdraw`/`redeem` burn the shares of `owner` without checking that `msg.sender` is the owner or was approved (YieldCore, $399K) |
+| `4626-UNPAID` | critical | A public way in mints shares, and nothing on the way takes the assets, such as an inherited `mint()` that still reaches a rewritten `_deposit()` (Meta Pool, $27M of shares) |
+| `4626-UNBURNED` | critical | Pays the caller for all their shares and never takes the shares away (Eleven Finance, $4.5M) |
 | `7540-AUTH` | critical | ERC-7540 `requestDeposit`/`requestRedeem` take from `owner`, or an async claim pays out a `controller`, without `msg.sender` being that account or an approved operator |
 | `7984-SILENT` | critical | A vault pulls ERC-7984 confidential tokens with `confidentialTransferFrom(…, address(this), amount)` and credits `amount` (or drops the result) instead of the returned handle: ERC-7984 transfers move zero rather than revert when the sender lacks funds |
 | `FHE-HANDLE-AUTH` | high | Public function takes an encrypted handle and uses it without `FHE.isSenderAllowed` |
 | `FHE-ACL-GRANT` | high | `FHE.allow` lets a caller-chosen account read another holder's ciphertext |
+| `FHE-BALANCE-DISCLOSED` | high | `FHE.makePubliclyDecryptable` on a per-account balance held in a mapping discloses that holder's balance to everyone |
 | `FHE-UNDERFLOW` | high | `FHE.sub` stored without a compare-and-select guard (wraps silently) |
 | `FHE-DECRYPT-HANDLES` | high | Decryption proof verified for handles the caller supplies |
+| `4626-NAV` | high | The share price counts tokens anyone can send in, valued at a quoted price (Summer.fi, $6.02M) |
+| `4626-CALLDATA` | high | Anyone can hand the vault the bytes of a call, and the vault makes it with its own tokens and approvals (sBOLD, $3.43M) |
+| `4626-INVERTED` | high | A constant divided by a price, stored as a rate without checking for zero (Resupply, $9.6M) |
+| `4626-SPOT` | high | The share price is read from a pool's state at that moment (`get_dy`, `slot0`, `getReserves`, a quoter, …) |
 | `4626-DONATION` | high | `totalAssets()` = `asset.balanceOf(address(this))` (donation / inflation attack) |
-| `4626-ORACLE` | high | Another vault's live exchange rate (`convertToAssets`, `previewRedeem`, `pricePerShare`, …) used as a price in a pricing context, with no cap or bound in the same function; a donation moves it within one transaction |
+| `4626-ORACLE` | high | Another vault's live exchange rate (`convertToAssets`, `previewRedeem`, `pricePerShare`, …) used as a price in a pricing context, with no cap or bound in the same function; a donation moves it within one transaction. Also when the rate is worked out by hand (`totalAssets()` over `totalSupply()`) or asked for with a raw call (Cream, $130M) |
 | `FHE-OVERFLOW` | medium | Caller-controlled `FHE.add`/`FHE.mul` stored without an overflow guard |
 | `FHE-ALLOW-THIS` | medium | Encrypted state written without `FHE.allowThis` |
 | `FHE-DECRYPT-REPLAY` | medium | Verified decryption applied without consuming a pending request |
+| `4626-SLIPPAGE` | medium | Anyone can make the vault or its strategy trade, and the least it accepts is zero (mooCAKECTX, Dyson) |
 | `4626-OFFSET` | medium | Inherits OpenZeppelin `ERC4626` with `_decimalsOffset() == 0` |
 | `4626-ROUNDING` | medium | Conversion rounds in the user's favour (EIP-4626 direction rules) |
 | `7540-PREVIEW` | medium | Asynchronous redeem/deposit flow whose `preview*` returns a quote instead of reverting (the spec says MUST revert) |
@@ -60,12 +87,15 @@ vaultlint is defensive by design: it finds flaws, suggests fixes, and tests that
 
 The fhEVM rules target the current `@fhevm/solidity` API (v0.13), where decryption means `FHE.makePubliclyDecryptable` followed by an off-chain decryption that a contract verifies with `FHE.checkSignatures(handles, cleartexts, proof)`. That is why replay and handle-substitution are checked at the verification site rather than in an oracle callback.
 
+The dollar amounts are what each mistake cost once; the details are in [the backtest](docs/BACKTEST.md).
+
 `vaultlint rules` prints the list; each finding carries the rule's fix advice (`--format json` or `sarif`).
 
 ## Use
 
 ```bash
 npm install -g vaultlint-fhe        # or: npx --package vaultlint-fhe vaultlint …  (from this folder: npm run build && node dist/cli.mjs …)
+vaultlint audit --address 0x317aA10528Ff675eF4C358ea6a5B7B5494325733   # a deployed vault, from its verified source
 vaultlint audit contracts/MyVault.sol                         # text report
 vaultlint audit contracts/*.sol --format html --out report.html     # a page to read and share
 vaultlint audit contracts/*.sol --format sarif --out vaultlint.sarif
@@ -78,6 +108,18 @@ vaultlint rules
 Formats: `text` (default), `json`, `sarif` (GitHub code scanning, IDEs), `html` (one self-contained file with no external requests; light and dark; works offline and prints cleanly) and `markdown` (a table for job summaries or pull request comments).
 
 Exit code 1 if anything at or above `--fail-on` (default `high`) is found, so it can gate CI.
+
+### Deployed vaults
+
+`--address` fetches the published source of a contract from [Sourcify](https://sourcify.dev), follows a proxy to its implementation, compiles it with the exact compiler it was deployed with, and checks it. Add `--chain base`, `bsc`, `arbitrum`, … or a chain id for anything that is not on Ethereum mainnet. The [website](https://keerthivasan-venkitajalam.github.io/vaultlint/#check) does the same in the browser.
+
+### When it is wrong
+
+A comment on the line, or on the one above it, silences one rule there. It has to say why:
+
+```solidity
+// vaultlint-ignore 4626-NAV: only the vault can hold this token
+```
 
 ### Suggested fixes
 
@@ -100,7 +142,9 @@ The tests apply every patch to the flawed fixtures with `--fix`: the patched con
   <img alt="A suggested fix in the HTML report: a diff that adds a _decimalsOffset override to an ERC-4626 vault" src="docs/fix-light.png" width="700">
 </picture>
 
-### Playground
+### Website and playground
+
+`npm run build:site` writes [the website](https://keerthivasan-venkitajalam.github.io/vaultlint/) to `build/site`, with the playground in `playground/`. The banknotes on it are drawn by the page: every curve is computed from the contract's address, and `npm run backtest` checks every line of code printed on them against the real source.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/playground-dark.png">
@@ -126,7 +170,7 @@ steps:
       fail-on: high
 ```
 
-`action.yml` runs the published npm package once and uses every report it writes: SARIF goes to code scanning (findings appear inline on pull requests), a Markdown table goes to the run's summary page, the HTML report is attached to the run as the `vaultlint-report` artifact (`html-report: false` to skip), the text report goes to the log, and the job fails at the chosen severity. The package is [`vaultlint-fhe` on npm](https://www.npmjs.com/package/vaultlint-fhe) (17 kB, one bundled file plus `solc`), published by the release workflow with a provenance statement.
+`action.yml` runs the published npm package once and uses every report it writes: SARIF goes to code scanning (findings appear inline on pull requests), a Markdown table goes to the run's summary page, the HTML report is attached to the run as the `vaultlint-report` artifact (`html-report: false` to skip), the text report goes to the log, and the job fails at the chosen severity. The package is [`vaultlint-fhe` on npm](https://www.npmjs.com/package/vaultlint-fhe) (44 kB, one bundled file plus `solc`), published by the release workflow with a provenance statement.
 
 ### Property tests for your vault
 
@@ -147,10 +191,10 @@ The generated ERC-4626 suite has invariants (solvency, `totalAssets` backed by h
 
 ## Verified
 
-`npm test` (37 tests):
+`npm test` (49 tests):
 
 - The fixtures compile with solc 0.8.37 against the real `@fhevm/solidity` 0.13 and OpenZeppelin 5 sources.
-- `fixtures/ConfidentialVaultFlawed.sol`, `PlainVaultFlawed`, `AsyncVaultFlawed`, `ConfidentialTokenVaultFlawed` and `VaultCollateralOracleFlawed` contain planted flaws; the tool reports exactly those 24 findings, on the right lines.
+- `fixtures/ConfidentialVaultFlawed.sol`, `PlainVaultFlawed`, `AsyncVaultFlawed`, `ConfidentialTokenVaultFlawed` and `VaultCollateralOracleFlawed` contain planted flaws, and `HackedPatterns.sol` has the mistakes behind real losses cut down to their shape; the tool reports exactly those, on the right lines.
 - The corrected versions (`ConfidentialVaultSafe.sol`, `PlainVaultSafe`, `AsyncVaultSafe`, `ConfidentialTokenVaultSafe`, `VaultCollateralOracleSafe` with a rate capped at 1% growth per update) and `ConfidentialVaultHelpersSafe.sol` (guards factored into modifiers and helpers) produce **zero** findings, and so does a deposit router that reads `previewDeposit` only for a slippage check.
 - Every rule fires at least once; SARIF output is well-formed; the CLI's exit codes work.
 - **The generated Foundry suites are run with forge 1.8.5** (when it is installed in `.tools/foundry/` or on the PATH): on `PlainVaultFlawed` exactly two tests fail, the inflation-attack test (the victim keeps 66.7% of their deposit) and the withdraw-rounding property (fuzzing finds withdrawals that burn one unit of shares too few); on `PlainVaultSafe` every test and invariant passes.
@@ -161,14 +205,15 @@ A note on the ERC-4626 suite: the first version of the suite started its fuzz te
 
 To get forge on Windows: download `foundry_v*_win32_amd64.zip` from the [Foundry releases](https://github.com/foundry-rs/foundry/releases), check its `.sha256`, and extract it to `.tools/foundry/`. Then `.tools/foundry/forge.exe test` runs the suites in `forge-test/` (see `foundry.toml`).
 
-- **Packaging:** `npm pack` gives a 17 kB package; installed into an empty folder, `npx --package vaultlint-fhe vaultlint` reports the flawed fixtures (exit 1, valid SARIF 2.1.0 with 12 results) and passes the safe one (exit 0).
+- **Packaging:** `npm pack` gives a 44 kB package; installed into an empty folder, `npx --package vaultlint-fhe vaultlint` reports the flawed fixtures (exit 1, valid SARIF 2.1.0) and passes the safe one (exit 0).
 
 ## Limits
 
-- Heuristic static analysis. Guards in modifiers and internal helpers are followed (three calls deep); guards in external calls, in `public` functions called internally, through function pointers or `super` chains are not, and invariants enforced in other contracts can still produce false positives. Flaws split across contracts can be missed. Treat findings as review prompts, not proofs.
+- Heuristic static analysis. Guards in modifiers and internal helpers are followed (three calls deep); guards in external calls or behind function pointers are not, and invariants enforced in other contracts can still produce false positives. Flaws split across contracts can be missed (four of the thirteen missed hacks in the backtest). Treat findings as review prompts, not proofs.
 - The ERC-7540 rules recognise the standard signatures (`requestRedeem(shares, controller, owner)`, claims with a `controller` parameter). The ownership check is recognised as a comparison with `msg.sender`, an `isOperator[account][msg.sender]`-style lookup, or `_spendAllowance(owner, msg.sender, …)`. The ERC-7540 property suite assumes the vault is its own share token and covers asynchronous redemption (one request per controller, request id 0); asynchronous deposits are not yet covered by generated tests.
 - For confidential vaults, the generated property tests read plaintext balances; adapt the balance reads to decrypt through your fhEVM test harness (e.g. forge-fhevm's cleartext mode). Only the plaintext ERC-4626 suites have been run under forge here.
 - `7984-SILENT` recognises deposits pulled with `confidentialTransferFrom(from, address(this), amount)` on any contract-typed callee and checks encrypted state written later in the same function; credits made in a separate callback (`onConfidentialTransferReceived`) are not followed. `4626-ORACLE` only looks at functions or contracts whose names suggest pricing (price, value, collateral, oracle, rate, borrow, liquidate, …), and treats any comparison or `min`/`max` on the rate in the same function as a bound.
+- It reads code, not configuration: a wrong address set after deployment, a stolen key or a manipulated market is out of its reach. Vyper contracts are not read at all.
 - No symbolic execution or economic simulation.
 - `npm audit` reports an advisory in `tmp`, which `solc` depends on. vaultlint only calls `solc.compile` and never reaches `tmp`; it goes away when solc updates it.
 

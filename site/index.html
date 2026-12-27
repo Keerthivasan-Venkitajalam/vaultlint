@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vaultlint: hold your vault up to the light</title>
+<meta name="description" content="Every vault looks fine in daylight. vaultlint reads the Solidity behind a vault and lights up the line that drains it. Paste any deployed vault's address and check it in your browser.">
+<meta name="theme-color" content="#e6e2d3">
+<meta property="og:title" content="every vault looks fine in daylight.">
+<meta property="og:description" content="vaultlint reads the Solidity behind a vault and lights up the line that drains it.">
+<meta property="og:image" content="https://keerthivasan-venkitajalam.github.io/vaultlint/card.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/caslon.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/hanken.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">skip to the content</a>
+<header class="bar">
+  <a class="mark" href="#top" aria-label="vaultlint"><canvas id="seal" width="96" height="96" aria-hidden="true"></canvas>vaultlint</a>
+  <nav aria-label="sections">
+    <a href="#check">check a vault</a>
+    <a href="#robbed">the robbed ones</a>
+    <a href="#rules">what it looks for</a>
+    <a href="playground/">playground</a>
+    <a href="https://github.com/Keerthivasan-Venkitajalam/vaultlint">github</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <h1>every vault looks fine<br>in daylight.</h1>
+  <div class="stage" id="hero-stage">
+    <canvas id="hero" role="img" aria-label="A printed note showing the withdraw function of YieldCore's RWAVault. Under an ultraviolet lamp two lines glow: _burn(owner, shares) and the transfer after it, with the words: nobody asks who is calling."></canvas>
+    <p class="hint" id="hint">move the lamp</p>
+  </div>
+  <div class="under">
+    <p class="lede">vaultlint reads the solidity behind a vault and lights up the line that drains it. this one is real. it lost $399,000 in april, and the two lines that did it are printed right there.</p>
+    <p class="go"><a class="press" href="#check">hold yours up to it</a><a class="quiet" href="#use">or run it on your own code</a></p>
+  </div>
+</section>
+
+<section class="check" id="check">
+  <h2>hold yours up to it.</h2>
+  <p class="lede">paste the address of any vault. your browser fetches its published source, compiles it with the real solidity compiler, and prints you a note. there is no server behind this page.</p>
+  <form id="form" autocomplete="off">
+    <label class="field"><span>address</span><input id="address" name="address" spellcheck="false" placeholder="0x" aria-label="contract address" inputmode="text"></label>
+    <label class="field chain"><span>chain</span>
+      <select id="chain" name="chain" aria-label="chain">
+        <option value="1">ethereum</option><option value="8453">base</option><option value="42161">arbitrum</option><option value="10">optimism</option><option value="137">polygon</option><option value="56">bnb</option><option value="43114">avalanche</option><option value="100">gnosis</option><option value="146">sonic</option><option value="130">unichain</option><option value="59144">linea</option><option value="534352">scroll</option>
+      </select></label>
+    <button class="press" type="submit">check</button>
+  </form>
+  <p class="tries" id="tries">try </p>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+  <div class="stage result" id="result-stage" hidden><canvas id="result" role="img" aria-label="the note printed for the contract you checked"></canvas></div>
+  <ol class="found" id="found"></ol>
+</section>
+
+<section class="robbed" id="robbed">
+  <h2>we held it over the ones that were robbed.</h2>
+  <p class="lede">twenty-eight vault hacks since 2020, biggest first. these are the ones we could find whose source can still be read, exactly as they were deployed. it lights up the cause in fifteen. thirteen stay dark.</p>
+  <div class="stage sheet" id="sheet-stage"><canvas id="sheet" role="img" aria-label="an uncut sheet of twenty-eight notes, one for each hacked vault. the table below says the same in words."></canvas></div>
+  <div class="cold">
+    <h3>how much of that is hindsight?</h3>
+    <p>a lot, so here is the split. the first rules were written with nine of these hacks open on the desk. then we stopped, and held the lamp over nineteen it had never seen.</p>
+    <p class="score"><b>2</b> of 19 <span>lit up cold: cream, and edel.</span></p>
+    <p>we read the seventeen it missed, wrote four new rules and widened an old one. now it catches eight of the nineteen, and fifteen of all twenty-eight. read the fifteen as what it knows today. read the two as how well it guesses about something new.</p>
+  </div>
+  <table class="ledger">
+    <caption class="skip">what happened to each vault and whether vaultlint marks the cause</caption>
+    <thead><tr><th scope="col">vault</th><th scope="col">gone</th><th scope="col">how</th><th scope="col">under the lamp</th></tr></thead>
+    <tbody id="ledger"></tbody>
+  </table>
+  <p class="small" id="unreadable"></p>
+</section>
+
+<section class="standing">
+  <h2>and over the ones still standing.</h2>
+  <div class="two">
+    <p class="lede">a check that cries wolf gets muted by friday. so it also read 22 vaults that were never drained, 31,792 lines of them. on twenty it finds nothing critical or high. on the other two it points at something real that, as far as we know, nobody has used.</p>
+    <div><ul class="names" id="names"></ul><ul class="marked" id="marked"></ul></div>
+  </div>
+</section>
+
+<section class="rules" id="rules"><div class="room">
+  <h2>twenty-six things that glow.</h2>
+  <div id="groups"></div>
+</div></section>
+
+<section class="film" id="film">
+  <h2>the short version.</h2>
+  <video id="video" controls playsinline preload="none" poster="film.jpg" src="film.mp4"><track kind="captions" src="film.vtt" srclang="en" label="english"></video>
+</section>
+
+<section class="use" id="use">
+  <h2>keep a lamp by the door.</h2>
+  <div class="ways">
+    <div><h3>a vault that is already out there</h3><pre><code>npx vaultlint-fhe audit --address 0x317aA10528Ff675eF4C358ea6a5B7B5494325733</code></pre></div>
+    <div><h3>one you are still writing</h3><pre><code>npx vaultlint-fhe audit src/Vault.sol</code></pre><p>add <code>--fix</code> and it repairs what it safely can.</p></div>
+    <div><h3>every pull request</h3><pre><code>- uses: Keerthivasan-Venkitajalam/vaultlint@v1
+  with:
+    files: src/*.sol</code></pre></div>
+    <div><h3>the part a reader can’t prove</h3><pre><code>npx vaultlint-fhe invariants --vault MyVault --import ../src/MyVault.sol</code></pre><p>writes foundry tests that try to rob your vault with random numbers.</p></div>
+  </div>
+</section>
+
+<section class="limits">
+  <h2>what it can’t see.</h2>
+  <div class="two">
+    <p class="lede">a dark note is not a safe vault. it is a vault where none of the twenty-six mistakes on this page were found.</p>
+    <ul>
+      <li>it reads code. stolen keys, wrong settings and a market that lies are out of its reach.</li>
+      <li>it reads solidity. vyper stays dark.</li>
+      <li>it reads one contract and the ones it is made of, not the five others it talks to. four of the dark notes above went dark there.</li>
+      <li>it is something to run before an audit. it is not one.</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/Keerthivasan-Venkitajalam/vaultlint">source</a><a href="https://www.npmjs.com/package/vaultlint-fhe">npm</a><a href="playground/">playground</a><a href="https://github.com/Keerthivasan-Venkitajalam/vaultlint/blob/main/docs/BACKTEST.md">how the numbers were made</a></p>
+  <p class="small">the notes are drawings. every curve on one is computed from the contract’s address, so the same address always prints the same note. they are not money and never were.</p>
+</footer>
+<script type="module" src="page.js"></script>
+</body>
+</html>

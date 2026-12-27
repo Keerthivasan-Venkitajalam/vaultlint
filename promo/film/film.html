@@ -1,0 +1,244 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>vaultlint, the film</title>
+<style>
+@font-face { font-family: Caslon; src: url(../../site/fonts/caslon.woff2) format('woff2'); font-weight: 400 700; }
+@font-face { font-family: Caslon; src: url(../../site/fonts/caslon-italic.woff2) format('woff2'); font-weight: 400 700; font-style: italic; }
+@font-face { font-family: Sometype; src: url(../../site/fonts/sometype.woff2) format('woff2'); font-weight: 400 700; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1080px; height: 1350px; overflow: hidden; position: relative; background: #0a0520; color: #12392f; }
+#table, #night, #halo, #scrim, canvas, #says, #form, #names, #end { position: absolute; }
+#table { inset: 0; background: radial-gradient(1200px 1100px at 24% 8%, #efeadb, #e2dccb 60%, #d3ccb8); }
+#night { inset: 0; background: radial-gradient(900px 1000px at 50% 60%, #120a35, #080318); }
+#halo { width: 1500px; height: 1500px; margin: -750px 0 0 -750px; border-radius: 50%; background: radial-gradient(closest-side, #3b23b0b8, #2b178a80 32%, #1c0f6333 62%, transparent); }
+#scrim { left: 0; right: 0; top: 0; height: 560px; background: linear-gradient(#090420 0 40%, #090420e0 58%, transparent); }
+canvas { inset: 0; width: 1080px; height: 1350px; }
+.say { position: absolute; left: 68px; right: 40px; top: 84px; font: 500 98px/.98 Caslon, serif; letter-spacing: -.01em; color: #cfc8ff; white-space: nowrap; }
+.say small { display: block; font: italic 500 46px/1 Caslon, serif; letter-spacing: 0; margin-top: 24px; opacity: .8; }
+.say span { display: block; }
+.say.big { font-size: 138px; line-height: .95; }
+.say.huge { font-size: 146px; line-height: .93; top: 92px; }
+.say.day { color: #12392f; }
+.say.lit { color: #e4ff5c; text-shadow: 0 0 40px #d8ff5a80; }
+.say.cold { color: #a9e4ff; }
+#form { left: 68px; right: 68px; top: 330px; height: 150px; border: 2.5px solid #12392f; background: #f4f0e2; box-shadow: inset 0 0 0 6px #f4f0e2, inset 0 0 0 7.5px #12392f40; display: flex; }
+#form div { flex: 1; padding: 26px 0 0 30px; }
+#form i { font: italic 500 34px/1 Caslon, serif; display: block; opacity: .75; }
+#form code { font: 500 28px/1.9 Sometype, monospace; letter-spacing: -.02em; white-space: pre; }
+#form b { flex: none; width: 170px; background: #12392f; color: #f4f0e2; font: 500 46px/140px Caslon, serif; text-align: center; box-shadow: inset 0 0 0 4px #12392f, inset 0 0 0 5.5px #f4f0e26e; }
+#status { position: absolute; left: 70px; top: 510px; font: italic 500 48px/1.1 Caslon, serif; }
+#names { left: 68px; right: 40px; top: 372px; columns: 2; column-gap: 30px; font: 500 44px/76px Caslon, serif; }
+#names p { white-space: nowrap; }
+#end { left: 68px; right: 68px; bottom: 84px; text-align: center; font: 500 34px/1 Sometype, monospace; letter-spacing: -.01em; color: #12392f; }
+#end i { display: block; font: italic 500 76px/1 Caslon, serif; margin-bottom: 38px; }
+</style>
+<div id="table"></div><div id="night"></div><div id="halo"></div>
+<canvas id="c"></canvas><div id="scrim"></div>
+<div id="names"></div>
+<div id="form"><div><i>address</i><code id="typed"></code></div><b>check</b></div><p id="status"></p>
+<div id="says"></div>
+<div id="end"><i>hold yours up to it.</i>keerthivasan-venkitajalam.github.io/vaultlint</div>
+<script type="module">
+import { HERO, MARKED, SHEET, STANDING } from '../../site/cases.js';
+import { sheet } from '../../site/lamp.js';
+import { printMark, printNote, printSheet } from '../../site/note.js';
+import { CHECKED } from './notes.mjs';
+import { CLICK, END, FPS, KEYS, LAMP, PRESS, S, SAYS, story, SWITCH } from './beats.mjs';
+
+const $ = (id) => document.getElementById(id);
+await Promise.all(['500 40px Caslon', '600 40px Caslon', 'italic 500 40px Caslon', '400 20px Sometype', '500 20px Sometype', '560 20px Sometype', '600 20px Sometype'].map((f) => document.fonts.load(f)));
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (x) => { const t = clamp(x); return t * t * t * (t * (6 * t - 15) + 10); };
+const out = (x) => 1 - (1 - clamp(x)) ** 4;
+/** A value that moves through keyframes: [second, value], where a value is a number or a list of them. */
+const via = (t, keys) => {
+  let i = 0;
+  while (i < keys.length - 1 && t >= keys[i + 1][0]) i++;
+  const [t0, a] = keys[i];
+  const [t1, b] = keys[i + 1] ?? keys[i];
+  const k = t1 > t0 ? ease((t - t0) / (t1 - t0)) : 0;
+  return Array.isArray(a) ? a.map((v, n) => v + (b[n] - v) * k) : a + (b - a) * k;
+};
+
+// ---------- what lies on the table ----------
+// Twenty-eight that were robbed, and two places still empty.
+const PLATE = [...SHEET, { id: 'room', blank: 'room for' }, { id: 'yours', blank: 'yours.' }];
+const c = $('c');
+const paper = sheet(c);
+const st = paper.state;
+paper.resize(1080, 1350, 1);
+const prints = { note: () => printNote(HERO), sheet: () => printSheet(PLATE, 5, 0.9), checked: () => printNote(CHECKED), mark: () => printMark() };
+const kept = {};
+let on;
+const lay = (name) => {
+  kept[name] ??= prints[name]();
+  if (on !== name) paper.print(kept[name]);
+  on = name;
+  return kept[name];
+};
+const spot = Object.fromEntries(printSheet(PLATE, 5, 0.05).at.map((a) => [a.id, [a.x, a.y]]));
+
+for (const [, , lines, style, small] of SAYS) {
+  const p = document.createElement('p');
+  p.className = `say ${style}`;
+  p.append(...lines.map((l) => Object.assign(document.createElement('span'), { textContent: l })));
+  if (small) p.append(Object.assign(document.createElement('small'), { textContent: small }));
+  $('says').append(p);
+}
+const names = [...STANDING, ...MARKED.map(([n]) => n)].map((n) => {
+  const p = Object.assign(document.createElement('p'), { textContent: n });
+  p.dataset.marked = MARKED.some(([m]) => m === n) ? '1' : '';
+  $('names').append(p);
+  return p;
+});
+
+/** A tube that strikes: two false starts, then steady. */
+const strike = (t) => {
+  for (const [a, b] of LAMP) {
+    if (t < a || t > b) continue;
+    const s = t - a;
+    if (s < 0.05) return 0.55;
+    if (s < 0.12) return 0;
+    if (s < 0.17) return 0.8;
+    if (s < 0.25) return 0.06;
+    return (0.82 + 0.18 * out((s - 0.25) / 0.5)) * (1 + 0.012 * Math.sin(t * 61)) * clamp((b - t) / 0.06);
+  }
+  return 0;
+};
+const hand = (t, k = 1) => [0.004 * k * Math.sin(t * 1.7) + 0.002 * k * Math.sin(t * 3.1 + 1), 0.006 * k * Math.cos(t * 1.3) + 0.003 * k * Math.sin(t * 2.7)];
+
+window.seek = async (frame) => {
+  const t = story(frame / FPS);
+  const lit = strike(t);
+  const night = t >= SWITCH[0] && t < S.check ? 1 : t >= S.standing && t < SWITCH[1] ? 1 : 0;
+  // The eye needs a moment after the switch.
+  const since = t - (t >= S.standing ? S.standing : SWITCH[0]);
+  const dark = night ? 0.9 + 0.1 * Math.exp(-since * 2) : 0;
+  $('night').style.opacity = night;
+  Object.assign(st, { rx: 0, ry: 0, rz: 0, reveal: 1, t, lit, dark, curl: 0.1, curlAt: 0.4, flutter: 0, sun: [-0.5 + 0.35 * Math.sin(t * 0.35), 0.62, 0.9] });
+  let lamp = [0.5, 0.5, 0.3];
+  let paperOn = true;
+
+  if (t < S.sheet) {
+    lay('note');
+    const land = out((t - 0.05) / 1.1);
+    const [u, v, wide, sx, sy] = via(t, [[0, [0.5, 0.5, 1.03, 0, -0.26]], [4.6, [0.5, 0.5, 0.98, 0, -0.26]], [8.4, [0.52, 0.5, 0.64, 0, -0.27]], [12.4, [0.53, 0.6, 0.48, 0, -0.24]], [17.4, [0.53, 0.63, 0.46, 0, -0.24]], [19.0, [0.79, 0.74, 0.5, 0, -0.2]], [20.2, [0.79, 0.74, 0.49, 0, -0.2]]]);
+    paper.aim([u, v], wide, [sx, sy - (1 - land) * 1.9]);
+    st.rz = -0.16 * (1 - land) + via(t, [[0, -0.045], [4.6, -0.03], [9, 0.02], [20, -0.012]]);
+    st.rx = -0.5 * (1 - land) + via(t, [[0, -0.12], [5, -0.16], [10, -0.2], [20, -0.12]]);
+    st.ry = via(t, [[0, 0.1], [5, -0.06], [12, 0.12], [17, -0.04], [20, 0.1]]);
+    st.curl = 0.12 + 0.3 * (1 - land);
+    st.curlAt = 0.35;
+    lamp = via(t, [[5.7, [0.18, 0.5, 0.3]], [7.4, [0.2, 0.46, 0.3]], [9.4, [0.49, 0.33, 0.27]], [10.5, [0.445, 0.59, 0.21]], [12.2, [0.455, 0.6, 0.21]], [13.3, [0.5, 0.645, 0.24]], [14.6, [0.58, 0.65, 0.25]], [15.8, [0.495, 0.71, 0.345]], [17.5, [0.495, 0.715, 0.345]], [18.8, [0.82, 0.74, 0.33]], [20, [0.83, 0.75, 0.33]]]);
+  } else if (t < S.check) {
+    lay('sheet');
+    const a = spot;
+    const over = ([x, y], w) => [x + 0.0134, y, w];
+    const [u, v, wide] = via(t, [[20.2, over(a.cream, 0.237)], [23, over(a.cream, 0.219)], [24.1, over(a.resupply, 0.219)], [26, over(a.resupply, 0.213)], [27.1, over(a.metapool, 0.219)], [28.8, over(a.metapool, 0.213)], [30.9, [0.5, 0.5, 1.03]], [37.6, [0.5, 0.5, 0.98]]]);
+    paper.aim([u, v], wide, [0, -0.25]);
+    const [x, y, r] = via(t, [[20.2, [a.cream[0] - 0.055, a.cream[1] - 0.05, 0.06]], [21.4, [...a.cream, 0.112]], [23.1, [...a.cream, 0.112]], [24.2, [...a.resupply, 0.112]], [26.1, [...a.resupply, 0.112]], [27.2, [...a.metapool, 0.112]], [28.9, [...a.metapool, 0.112]], [31.1, [0.5, 0.5, 1.25]], [37.6, [0.5, 0.5, 1.3]]]);
+    lamp = [x, y, r];
+    st.rz = via(t, [[20.2, 0.05], [24, -0.03], [27, 0.035], [30.9, -0.02], [37.4, 0.0]]);
+    st.rx = via(t, [[20.2, -0.2], [28.8, -0.14], [30.9, -0.1], [37.4, -0.05]]);
+    st.ry = via(t, [[20.2, -0.1], [24, 0.09], [27, -0.08], [30.9, 0.05], [37.4, -0.05]]);
+    st.curl = 0.06;
+    st.curlAt = 1.1;
+  } else if (t < S.standing) {
+    lay('checked');
+    paperOn = t >= PRESS[0] - 0.4;
+    const come = out((t - PRESS[0] + 0.4) / 0.7);
+    st.reveal = clamp((t - PRESS[0]) / (PRESS[1] - PRESS[0]));
+    const [u, v, wide] = via(t, [[42, [0.5, 0.5, 1.03]], [44.4, [0.5, 0.5, 1.01]], [46.2, [0.53, 0.47, 0.6]], [50.4, [0.53, 0.48, 0.57]]]);
+    paper.aim([u, v], wide, [0, via(t, [[44.4, -0.36], [46.2, -0.5]]) - (1 - come) * 1.4]);
+    st.rz = 0.03 - 0.03 * come + via(t, [[42, -0.02], [49.6, 0.02]]);
+    st.rx = -0.12;
+    st.ry = via(t, [[42, 0.08], [49.6, -0.08]]);
+    lamp = via(t, [[44.1, [0.1, 0.4, 0.27]], [45.9, [0.45, 0.32, 0.25]], [47.1, [0.46, 0.33, 0.25]], [48.1, [0.475, 0.6, 0.31]], [50.4, [0.48, 0.61, 0.31]]]);
+  } else if (t < S.honest) {
+    paperOn = false;
+  } else if (t < S.mark) {
+    // One of the thirteen that stayed dark.
+    lay('sheet');
+    const [x, y] = spot.singularity;
+    paper.aim([x + 0.0134, y], via(t, [[S.honest, 0.243], [S.mark, 0.21]]), [0, -0.24]);
+    lamp = via(t, [[S.honest, [x - 0.073, y - 0.035, 0.097]], [62.6, [x - 0.006, y - 0.015, 0.103]], [66.4, [x, y + 0.01, 0.115]], [67.8, [x - 0.003, y + 0.022, 0.115]], [S.mark, [x, y + 0.022, 0.112]]]);
+    st.rz = via(t, [[S.honest, -0.04], [S.mark, 0.03]]);
+    st.rx = -0.16;
+    st.ry = via(t, [[S.honest, 0.1], [S.mark, -0.08]]);
+    st.curl = 0.06;
+    st.curlAt = 1.1;
+  } else {
+    lay('mark');
+    const come = out((t - S.mark) / 0.9);
+    paper.aim([0.5, 0.5], via(t, [[S.mark, 1.1], [SWITCH[1], 1.0], [story(END), 1.06]]), [0, via(t, [[S.mark, 0.02], [SWITCH[1] - 0.4, 0.05], [SWITCH[1] + 1.1, 0.17]]) - (1 - come) * 1.7]);
+    st.rz = -0.1 * (1 - come) + via(t, [[S.mark, 0.03], [story(END), -0.012]]);
+    st.rx = -0.1;
+    st.ry = via(t, [[S.mark, -0.1], [SWITCH[1], 0.07], [story(END), 0.02]]);
+    lamp = via(t, [[70.8, [0.14, 0.2, 0.3]], [72.6, [0.3, 0.8, 0.3]], [74.2, [0.62, 0.84, 0.34]], [75.2, [0.5, 0.85, 0.44]], [76.2, [0.5, 0.85, 0.44]]]);
+  }
+
+  const [hx, hy] = hand(t, lamp[2] > 0.5 ? 0 : lamp[2] / 0.3);
+  st.lamp = [lamp[0] + hx, lamp[1] + hy, lamp[2]];
+  c.style.display = paperOn ? '' : 'none';
+  if (paperOn) {
+    paper.draw();
+    c.style.filter = night ? 'drop-shadow(0 30px 40px #0008)' : 'drop-shadow(0 3px 3px #3b342026) drop-shadow(0 34px 44px #3b34204d)';
+  }
+
+  // The lamp's own light on the table around the sheet.
+  let [gx, gy] = paperOn ? paper.over(st.lamp[0], st.lamp[1]) : [0.5, 0.5];
+  if (t >= S.standing && t < S.honest) [gx, gy] = via(t, [[S.standing, [0.1, 0.24]], [51.8, [0.22, 0.34]], [54, [0.24, 0.92]], [55.4, [0.7, 0.36]], [57.9, [0.68, 0.9]], [60.4, [0.7, 0.91]]]);
+  Object.assign($('halo').style, { left: `${gx * 1080}px`, top: `${gy * 1350}px`, opacity: night * lit });
+
+  // The words need somewhere quiet to stand.
+  $('scrim').style.opacity = night && paperOn && t < S.mark ? 1 : 0;
+
+  // Names: they light up as the lamp passes. Only the two that vaultlint marks glow.
+  $('names').style.display = t >= S.standing && t < S.honest ? '' : 'none';
+  if (t >= S.standing && t < S.honest)
+    for (const p of names) {
+      const r = p.getBoundingClientRect();
+      const d = Math.hypot(clamp(gx * 1080, r.left, r.left + 330) - gx * 1080, r.top + 38 - gy * 1350);
+      const g = Math.min(1, lit * clamp(1.5 - d / 210));
+      p.style.color = p.dataset.marked ? `color-mix(in srgb, #4c3fa0, #e4ff5c ${g * 100}%)` : `color-mix(in srgb, #4c3fa0, #eae6ff ${g * 100}%)`;
+      p.style.textShadow = p.dataset.marked ? `0 0 ${g * 30}px #d8ff5aa0` : 'none';
+    }
+
+  // The form.
+  const form = t >= S.check && t < S.standing;
+  const lift = 1 - out((t - S.check - 0.2) / 0.6);
+  $('form').style.display = $('status').style.display = form ? '' : 'none';
+  $('form').style.transform = `translateY(${lift * 60}px)`;
+  $('form').style.opacity = 1 - lift;
+  const typed = Math.floor(clamp((t - KEYS[0]) / (KEYS[1] - KEYS[0])) * CHECKED.address.length);
+  $('typed').textContent = CHECKED.address.slice(0, typed) + (t < KEYS[1] + 0.3 && Math.floor(t * 2.5) % 2 === 0 ? '▏' : '');
+  $('form').querySelector('b').style.transform = t > CLICK && t < CLICK + 0.15 ? 'scale(.96)' : '';
+  $('status').textContent = t < CLICK + 0.1 ? '' : t < CLICK + 0.7 ? 'fetching its published source…' : t < PRESS[0] ? 'reading 5 files…' : '2 things glow. 875 lines, 822 milliseconds.';
+
+  // Words.
+  SAYS.forEach(([a, b], i) => {
+    const p = $('says').children[i];
+    const show = t >= a - 0.02 && t < b;
+    p.style.display = show ? '' : 'none';
+    if (!show) return;
+    p.style.color = !night && !p.classList.contains('day') ? '#12392f' : '';
+    p.style.opacity = clamp((b - t) / 0.16);
+    [...p.children].forEach((l, n) => {
+      const k = out((t - a - n * 0.09) / 0.55);
+      l.style.opacity = l.tagName === 'SMALL' ? k * 0.85 : k;
+      l.style.transform = `translateY(${(1 - k) * 34}px)`;
+    });
+  });
+  const last = out((t - SWITCH[1] - 0.35) / 0.8);
+  $('end').style.display = t > SWITCH[1] ? '' : 'none';
+  $('end').style.opacity = last;
+  $('end').style.transform = `translateY(${(1 - last) * 30}px)`;
+  await new Promise((r) => requestAnimationFrame(r));
+};
+if (new URLSearchParams(location.search).has('play')) {
+  const from = performance.now();
+  const loop = async () => { await seek((((performance.now() - from) / 1000) % END) * FPS); loop(); };
+  loop();
+} else await seek(0);
+window.ready = true;
+</script>

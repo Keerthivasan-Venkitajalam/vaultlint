@@ -73,4 +73,9 @@ contract ConfidentialVaultFlawed is ZamaEthereumConfig {
         require(sent, "send failed");
         withdrawable[msg.sender] = 0;
     }
+
+    /// Publishes a chosen holder's confidential balance to the entire network.
+    function discloseBalance(address holder) external {
+        FHE.makePubliclyDecryptable(_shares[holder]); // FHE-BALANCE-DISCLOSED
+    }
 }
