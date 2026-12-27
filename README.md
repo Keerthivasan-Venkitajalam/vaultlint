@@ -37,7 +37,7 @@ vaultlint was run on the exact source of 28 vaults that were robbed between 2020
 
 The first line is how well it guesses about something new. The second is how many of these mistakes it would stop from happening again. The thirteen it misses are mostly spread over several contracts, hidden in a setting, or not in the source at all. Every case, its source, and how the numbers were made: [docs/BACKTEST.md](docs/BACKTEST.md). `npm run backtest` repeats it.
 
-[![The film: 80 seconds, a lamp, and 28 robbed vaults.](promo/film/preview.gif)](promo/film/vaultlint-no-voice.mp4)
+[![The film: 84 seconds, a lamp, and 28 robbed vaults.](promo/film/preview.gif)](https://keerthivasan-venkitajalam.github.io/vaultlint/#film)
 
 ## How it works
 

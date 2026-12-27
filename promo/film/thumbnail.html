@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>vaultlint, the film's thumbnail</title>
+<style>
+@font-face { font-family: Caslon; src: url(../../site/fonts/caslon.woff2) format('woff2'); font-weight: 400 700; }
+@font-face { font-family: Caslon; src: url(../../site/fonts/caslon-italic.woff2) format('woff2'); font-weight: 400 700; font-style: italic; }
+@font-face { font-family: Sometype; src: url(../../site/fonts/sometype.woff2) format('woff2'); font-weight: 400 700; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1080px; height: 1350px; overflow: hidden; position: relative; color: #12392f; background: radial-gradient(1300px 1200px at 24% 0%, #f1ecdd, #e2dccb 60%, #cfc8b3); }
+canvas { position: absolute; left: 0; top: 0; width: 1080px; height: 1350px; filter: drop-shadow(0 4px 4px #3b342026) drop-shadow(0 34px 44px #3b342055); }
+h1 { position: absolute; left: 58px; top: 26px; font: 500 198px/.86 Caslon, serif; letter-spacing: -.022em; white-space: nowrap; }
+p { position: absolute; left: 0; right: 0; bottom: 0; height: 112px; padding: 0 0 4px 50px; display: flex; align-items: center; gap: 20px; background: #150a3a; color: #e4ff5c; font: 500 48px/1 Caslon, serif; letter-spacing: .002em; white-space: nowrap; }
+p img { width: 62px; height: 62px; }
+</style>
+<canvas id="c"></canvas><h1>every vault<br>looks fine<br>in daylight.</h1>
+<p><img src="../../site/icon.svg" alt=""><span>keerthivasan-venkitajalam.github.io/vaultlint</span></p>
+<script type="module">
+import { HERO } from '../../site/cases.js';
+import { sheet } from '../../site/lamp.js';
+import { printNote } from '../../site/note.js';
+await Promise.all(['500 40px Caslon', '600 40px Caslon', 'italic 500 40px Caslon', '400 20px Sometype', '500 20px Sometype', '560 20px Sometype', '600 20px Sometype'].map((f) => document.fonts.load(f)));
+const q = JSON.parse(decodeURIComponent(location.hash.slice(1) || '{}'));
+const paper = sheet(document.getElementById('c'));
+paper.resize(1080, 1350, 2);
+paper.print(printNote(HERO));
+Object.assign(paper.state, { rx: -0.05, ry: 0.03, rz: -0.045, reveal: 1, t: 2, lit: 1, dark: 0, curl: 0.1, curlAt: 0.35, sun: [-0.5, 0.62, 0.9], lamp: [0.48, 0.7, 0.4] }, q.state);
+paper.aim(...(q.aim ?? [[0.585, 0.5], 0.72, [0, -0.385]]));
+paper.draw();
+await document.querySelector('p img').decode();
+window.ready = true;
+</script>

@@ -1,0 +1,91 @@
+1
+00:00:00,100 --> 00:00:03,750
+every vault looks fine in daylight.
+
+2
+00:00:03,850 --> 00:00:06,900
+so turn it off.
+
+3
+00:00:07,200 --> 00:00:09,700
+a real vault, april 2026.
+
+4
+00:00:09,900 --> 00:00:12,300
+it burns the owner’s shares.
+
+5
+00:00:12,500 --> 00:00:14,800
+it pays whoever you name.
+
+6
+00:00:15,000 --> 00:00:17,600
+it never asks who is calling.
+
+7
+00:00:17,800 --> 00:00:20,850
+$399,000 left that way.
+
+8
+00:00:21,450 --> 00:00:24,150
+cream, october 2021: $130 million
+
+9
+00:00:24,350 --> 00:00:27,050
+resupply, june 2025: $9.6 million
+
+10
+00:00:27,250 --> 00:00:30,950
+meta pool, june 2025: $27 million of shares, for free
+
+11
+00:00:31,250 --> 00:00:35,164
+28 robbed vaults. the cause glows in 15.
+
+12
+00:00:35,450 --> 00:00:37,950
+most of them it learned afterwards.
+
+13
+00:00:38,150 --> 00:00:40,450
+13 stay dark.
+
+14
+00:00:40,850 --> 00:00:45,250
+yours is live? paste its address.
+
+15
+00:00:45,450 --> 00:00:47,950
+your browser reads the source.
+
+16
+00:00:48,050 --> 00:00:53,250
+and prints what it finds.
+
+17
+00:00:53,850 --> 00:00:57,250
+22 vaults that nobody has drained.
+
+18
+00:00:57,450 --> 00:01:00,450
+nothing serious in twenty.
+
+19
+00:01:00,650 --> 00:01:03,250
+two are worth a look.
+
+20
+00:01:03,950 --> 00:01:06,050
+it reads code.
+
+21
+00:01:06,250 --> 00:01:09,850
+it can’t see a bad setting or a stolen key.
+
+22
+00:01:10,050 --> 00:01:13,250
+dark is not the same as safe.
+
+23
+00:01:19,650 --> 00:01:23,350
+vaultlint. hold yours up to it.
