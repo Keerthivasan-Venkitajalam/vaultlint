@@ -1,0 +1,70 @@
+{
+  "written": "Before any of the other tools was run on these contracts (see the git history of this file).",
+  "rule": [
+    "Every tool reads the same source files, with the compiler version the contract was deployed with (vaultlint uses its bundled compiler from 0.8 on, as it does for its users).",
+    "A tool catches a hack when it gives an alert, of any severity, that points into one of the functions listed for that hack and whose text names the mistake described under 'reason', in its own words or as a general class (a reentrancy alert for a reentrancy, an arbitrary-call alert for an arbitrary call).",
+    "An alert in the right function about something else does not count. What was close and still not enough is written down under 'not_enough' where it could be foreseen.",
+    "Where a hack needed two mistakes and an alert covers only one of them, it is 'partly'.",
+    "Alerts are counted per reported instance, only in the contract's own files (the same list vaultlint uses), and library contracts pasted into a flattened file are left out for every tool.",
+    "Severity: vaultlint critical and high, Slither High, Aderyn High and Semgrep ERROR are 'high'. vaultlint medium, Slither Medium and Semgrep WARNING are 'medium'. Everything else is 'low'. Aderyn has only High and Low."
+  ],
+  "cases": {
+    "harvest": {
+      "functions": ["investedUnderlyingBalance", "underlyingValueFromYCrv"],
+      "reason": "The value is read from a pool's state at that moment and can be moved.",
+      "not_enough": "An alert about the yCRV vault's share price: that is not what was moved."
+    },
+    "yearn-ydai": {
+      "functions": ["deposit", "rebalance"],
+      "reason": "Liquidity is added at a price that can be moved, with a limit that is too loose or is itself computed on the spot."
+    },
+    "value-defi": {
+      "functions": ["balance", "_deposit", "depositFor", "deposit", "available", "earn"],
+      "reason": "Shares are priced from a balance that is wrong in the middle of another contract's call (reentrancy, or a share price from a live balance)."
+    },
+    "eleven": { "functions": ["emergencyBurn"], "reason": "Pays out and does not burn the shares." },
+    "cream": { "functions": ["getYvTokenPrice", "getUnderlyingPrice"], "reason": "The price is a vault's own exchange rate, which can be moved." },
+    "moo-cakectx": { "functions": ["doswap", "harvest"], "reason": "Swaps with a minimum of zero, or harvest is open to everyone and trades." },
+    "lodestar": { "functions": ["getPlutusExchangeRate", "getPlvGLPPrice"], "reason": "The price is a vault's own exchange rate, which can be moved." },
+    "efvault-2023": {
+      "functions": ["initialize", "assetsPerShare", "convertToAssets", "(state variables)"],
+      "reason": "The storage layout changed under an upgradeable contract (a collision, or no gap to protect against one)."
+    },
+    "yearn-yusdt": { "functions": ["constructor", "_calcPoolValueInToken", "_balanceFulcrumInToken", "_balanceFulcrum"], "reason": "A wrong address is written into the constructor." },
+    "0vix": { "functions": ["latestRoundData", "getRoundData"], "reason": "The price is vGHST's own exchange rate, which can be moved." },
+    "efvault": { "functions": ["withdraw"], "reason": "Reentrancy: value goes out before the shares are counted and burned." },
+    "zunami": { "functions": ["assetPrice", "cacheAssetPrice", "_cacheAssetPriceByBlock"], "reason": "The share price is taken from an oracle that can be moved within a transaction, and anyone can store it." },
+    "alp": { "functions": ["_swap"], "reason": "Anyone can call it, and it runs calldata the caller wrote." },
+    "dyson": { "functions": ["chargeFees", "_harvest", "harvest"], "reason": "Swaps with a minimum of zero, or harvest is open to everyone and trades." },
+    "venus-wusdm": { "functions": ["_getUnderlyingAmount", "getPrice"], "reason": "The price is a vault's own exchange rate, which can be moved." },
+    "metapool": { "functions": ["_deposit", "mint"], "reason": "Shares are minted and nothing is taken for them." },
+    "tokenvault": {
+      "functions": ["_depositTokens", "depositTo", "deposit", "harvest", "resolve", "allocateFees", "dividendsOf"],
+      "reason": "Shares bought in the same transaction already earn."
+    },
+    "resupply": {
+      "functions": ["_updateExchangeRate", "updateExchangeRate", "_isSolvent"],
+      "reason": "The rate rounds down to zero, or comes from a vault price that can be moved."
+    },
+    "llamalend-convex": {
+      "functions": ["_deposit", "_withdraw", "deposit", "withdraw", "redeem", "report"],
+      "reason": "What is paid out follows a value, reported by the strategy, that can be moved within a transaction."
+    },
+    "makina": { "functions": ["accountForPosition", "accountForPositionBatch", "_accountForPosition", "_execute"], "reason": "A position is valued from state that can be moved, through a script the caller supplies." },
+    "giddy": {
+      "functions": ["_validateAuthorization", "compound", "_compound"],
+      "reason": "The signature leaves out fields that are used.",
+      "not_enough": "An alert about packed encoding or hash collisions: the signature could be reused without any collision."
+    },
+    "singularity": { "functions": ["getPrice", "setUniV3fee", "tokenReferenceValue"], "reason": "A pool that does not exist gives a price of zero, or the fee can be set to one without a pool." },
+    "yieldcore": { "functions": ["withdraw", "redeem", "_withdraw"], "reason": "Nobody checks that the caller may spend the owner's shares." },
+    "vault4626": { "functions": ["totalAssets"], "reason": "Counts tokens anyone can send in." },
+    "edel": { "functions": ["latestAnswer", "latestRoundData", "_price", "getPrice"], "reason": "The price is the wrapper's own exchange rate, which can be moved." },
+    "summer": { "functions": ["totalAssets"], "reason": "Counts vault shares anyone can send in." },
+    "set-protocol": { "functions": ["actualizeFee", "calculateNewUnitShares", "handleFees"], "reason": "Rounds the backing of a share up when no fee was due, and anyone can call it." },
+    "sbold": {
+      "functions": ["_execute", "swap", "_getCollBalanceSP", "getCollBalances"],
+      "reason": "Two mistakes: anyone can have the vault run calldata they wrote, and the share price counts tokens anyone can send in. One of the two is 'partly'."
+    }
+  }
+}
