@@ -5,7 +5,8 @@ import { compileSources, type CompileResult, type Solc } from './compile-core';
 
 export { lineOf, type CompiledSource, type CompileResult } from './compile-core';
 
-const solc: Solc = createRequire(import.meta.url)('solc');
+/** The compiler that comes with vaultlint. */
+export const bundled: Solc = createRequire(import.meta.url)('solc');
 
 export interface CompileOptions {
   /** Directories searched for imports such as "@openzeppelin/…" (e.g. node_modules, lib). */
@@ -32,7 +33,7 @@ export function compile(files: string[], { includePaths = ['node_modules'], rema
     return { error: `File not found: ${path} (searched ${tries.join(', ')})` };
   };
 
-  return compileSources(solc, sources, findImports);
+  return compileSources(bundled, sources, findImports);
 }
 
 export const projectRoot = () => dirname(resolve('package.json'));

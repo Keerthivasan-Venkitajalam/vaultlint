@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { beforeAll, describe, expect, it } from 'vitest';
 import { compile, type CompileResult } from '../src/compile';
 import { compileSources } from '../src/compile-core';
+import { compileDeployed, deployedOptions, fetchDeployed, ownFiles } from '../src/deployed';
 import { audit, RULES, type Finding } from '../src/detectors';
 import { asyncInvariantSuite } from '../src/async-invariants';
 import { invariantSuite } from '../src/invariants';
@@ -19,6 +20,7 @@ const FILES = [
   'fixtures/ConfidentialVaultHelpersSafe.sol',
   'fixtures/ConfidentialTokenVaults.sol',
   'fixtures/VaultOracles.sol',
+  'fixtures/HackedPatterns.sol',
 ];
 let result: CompileResult;
 let findings: Finding[];
@@ -107,6 +109,17 @@ describe('detectors', () => {
     expect(findings.filter((f) => f.contract === 'VaultRouter')).toEqual([]);
   });
 
+  it('report the mistakes behind real vault losses, and not their repaired versions', () => {
+    const got = findings.filter((f) => f.file === 'fixtures/HackedPatterns.sol').map((f) => `${f.severity} ${key(f)}:${f.line}`);
+    expect(got).toEqual([
+      'critical 4626-AUTH RwaVaultFlawed.withdraw:22',
+      'critical 4626-AUTH RwaVaultFlawed.redeem:28',
+      'critical 4626-UNPAID StakingFlawed._deposit:109',
+      'high 4626-NAV Holdings.valueOf:132',
+      'high 4626-INVERTED PairFlawed.updateExchangeRate:189',
+    ]);
+  });
+
   it('report nothing for the fixed vaults', () => {
     expect(findings.filter((f) => f.contract.endsWith('Safe')).map(key)).toEqual([]);
   });
@@ -134,6 +147,95 @@ describe('detectors', () => {
   });
 });
 
+describe('real code', () => {
+  const solc = createRequire(import.meta.url)('solc');
+  const none = (path: string) => ({ error: path });
+  const vault = (pragma: string, before = '', on = '') => `pragma solidity ${pragma};
+interface IERC20 { function balanceOf(address) external view returns (uint256); function transfer(address, uint256) external returns (bool); }
+contract V {
+    IERC20 token;
+    ${before}
+    function pay(address to, uint256 n) external {${on}
+        token.transfer(to, n);
+    }
+}`;
+  const run = (source: string) => {
+    const r = compileSources(solc, { 'V.sol': source }, none);
+    expect(r.errors).toEqual([]);
+    return { r, found: audit(r, ['V.sol']).map((f) => `${f.rule}:${f.line}`) };
+  };
+
+  it('is read whatever compiler version it pins', () => {
+    for (const pragma of ['0.8.24', '=0.8.4', '>=0.8.0 <0.8.20', '0.7.6']) {
+      const { r, found } = run(vault(pragma));
+      expect(found).toEqual(['ERC20-UNCHECKED:7']);
+      expect(r.relaxed).toEqual(['V.sol']);
+    }
+    expect(run(vault('^0.8.24')).r.relaxed).toEqual([]);
+  });
+
+  it('keeps its line numbers and names when comments are not in ASCII', () => {
+    const accents = '// Müller’s vault — “Tresor” 🏦\n    // 金库';
+    const { r, found } = run(vault('0.8.24', accents));
+    expect(found).toEqual(['ERC20-UNCHECKED:8']);
+    expect(audit(r, ['V.sol'])[0].message).toBe('Return value of token.transfer(…) is ignored.');
+  });
+
+  it('can explain a finding away on the line, with a reason', () => {
+    expect(run(vault('0.8.24', '', '\n        // vaultlint-ignore ERC20-UNCHECKED: this token reverts')).found).toEqual([]);
+    expect(run(vault('0.8.24', '', '\n        // vaultlint-ignore ERC20-UNCHECKED')).found).toEqual(['ERC20-UNCHECKED:8']);
+    expect(run(vault('0.8.24', '', '\n        // vaultlint-ignore REENTRANCY: not this one')).found).toEqual(['ERC20-UNCHECKED:8']);
+  });
+});
+
+describe('deployed contracts', () => {
+  const PROXY = `0x${'1'.repeat(40)}`;
+  const VAULT = `0x${'2'.repeat(40)}`;
+  const answer = (name: string, sources: Record<string, string>, implementation?: string, language = 'Solidity') => ({
+    sources: Object.fromEntries(Object.entries(sources).map(([p, content]) => [p, { content }])),
+    compilation: { language, compilerVersion: '0.8.24+commit.e11b9ed9', fullyQualifiedName: name, compilerSettings: { remappings: ['@lib/=lib/thing/'] } },
+    proxyResolution: { isProxy: !!implementation, implementations: implementation ? [{ address: implementation }] : [] },
+  });
+  const sourcify = (known: Record<string, unknown>) => {
+    const asked: string[] = [];
+    const get = (async (url: string) => {
+      asked.push(url);
+      const found = known[/0x[0-9a-fA-F]{40}/.exec(url)![0]];
+      return { ok: !!found, status: found ? 200 : 404, json: async () => found };
+    }) as unknown as typeof fetch;
+    return { asked, get };
+  };
+  const source = {
+    'src/V.sol':
+      'pragma solidity 0.8.24;\nimport {IERC20} from "@lib/IERC20.sol";\ncontract V { IERC20 t; function pay() external { t.transfer(msg.sender, 1); } }',
+    'lib/thing/IERC20.sol': 'pragma solidity 0.8.24;\ninterface IERC20 { function transfer(address, uint256) external returns (bool); }',
+  };
+
+  it('are followed through a proxy and audited without the libraries they came with', async () => {
+    const { asked, get } = sourcify({ [PROXY]: answer('Proxy.sol:Proxy', { 'Proxy.sol': '' }, VAULT), [VAULT]: answer('src/V.sol:V', source) });
+    const d = await fetchDeployed(PROXY, 8453, get);
+    expect(asked.map((u) => u.split('?')[0])).toEqual([PROXY, VAULT].map((a) => `https://sourcify.dev/server/v2/contract/8453/${a}`));
+    expect(d).toMatchObject({ address: VAULT, proxy: PROXY, name: 'src/V.sol:V' });
+    expect(ownFiles(d)).toEqual(['src/V.sol']);
+    const r = compileDeployed(createRequire(import.meta.url)('solc'), d);
+    expect(r.errors).toEqual([]);
+    expect(audit(r, ownFiles(d), deployedOptions(d)).map((f) => `${f.rule}:${f.line}`)).toEqual(['ERC20-UNCHECKED:3']);
+  });
+
+  it('say plainly what is wrong with an address', async () => {
+    await expect(fetchDeployed('0x12', 1, sourcify({}).get)).rejects.toThrow('not an address');
+    await expect(fetchDeployed(VAULT, 1, sourcify({}).get)).rejects.toThrow('no verified source on Sourcify');
+    await expect(fetchDeployed(PROXY, 1, sourcify({ [PROXY]: answer('P.sol:P', {}, VAULT) }).get)).rejects.toThrow('is a proxy, and its implementation');
+    await expect(fetchDeployed(VAULT, 1, sourcify({ [VAULT]: answer('v.vy:v', {}, undefined, 'Vyper') }).get)).rejects.toThrow('written in Vyper');
+  });
+
+  it('leave out library contracts in a flattened file', async () => {
+    const d = await fetchDeployed(VAULT, 1, sourcify({ [VAULT]: answer('V.sol:V', { 'V.sol': 'contract V {}' }) }).get);
+    const { skip } = deployedOptions(d);
+    expect(['ERC20', 'Ownable', 'ReentrancyGuard', 'V', 'Strategy'].map((n) => skip!(n))).toEqual([true, true, true, false, false]);
+  });
+});
+
 describe('fhEVM library calls', () => {
   const solc = createRequire(import.meta.url)('solc');
   const readImport = (path: string) => {
@@ -142,7 +244,7 @@ describe('fhEVM library calls', () => {
   };
   const both = (source: string) =>
     [true, false].map((everything) => {
-      const r = compileSources(solc, { 'V.sol': source }, readImport, everything);
+      const r = compileSources(solc, { 'V.sol': source }, readImport, { everything });
       expect(r.errors).toEqual([]);
       return audit(r, ['V.sol']);
     });
@@ -314,7 +416,8 @@ describe('suggested fixes', () => {
     expect(after.filter((f) => fixedKeys.includes(key(f)))).toEqual([]);
     expect(after.map(key).sort()).toEqual(
       before
-        .filter((f) => !f.fix)
+        // Virtual shares, the fix for 4626-OFFSET, settle the donation attack as well.
+        .filter((f) => !f.fix && f.rule !== '4626-DONATION')
         .map(key)
         .sort(),
     );
