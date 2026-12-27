@@ -48,7 +48,7 @@ const unused = {
     }));
   },
 };
-const script = async (entry, define) =>
+export const bundle = async (entry, define) =>
   (
     await build({
       entryPoints: [entry],
@@ -68,8 +68,8 @@ const inline = (js, type) => {
   return `<script${type ? ` type="${type}"` : ''}>${js}</script>`;
 };
 const solc = readFileSync(join(dirname(require.resolve('solc/package.json')), 'soljson.js'), 'utf8');
-const worker = await script('playground/worker.ts', { LIBRARIES: JSON.stringify(gzipSync(JSON.stringify(libraries), { level: 9 }).toString('base64')) });
-const main = await script('playground/main.ts', { EXAMPLES: JSON.stringify(examples), VERSION: JSON.stringify(version) });
+const worker = await bundle('playground/worker.ts', { LIBRARIES: JSON.stringify(gzipSync(JSON.stringify(libraries), { level: 9 }).toString('base64')) });
+const main = await bundle('playground/main.ts', { EXAMPLES: JSON.stringify(examples), VERSION: JSON.stringify(version) });
 
 const page = readFileSync('playground/index.html', 'utf8')
   .replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${readFileSync('playground/style.css', 'utf8')}</style>`)
