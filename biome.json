@@ -58,6 +58,16 @@
   },
   "overrides": [
     {
+      "includes": ["site/style.css"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/ast.ts", "src/compile.ts"],
       "linter": {
         "rules": {

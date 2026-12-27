@@ -44,15 +44,15 @@ interface Answer {
 export async function fetchDeployed(address: string, chain = 1, get: typeof fetch = fetch): Promise<Deployed> {
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error(`"${address}" is not an address (0x and 40 hexadecimal digits).`);
   const ask = async (a: string): Promise<Answer | undefined> => {
-    const r = await get(`https://sourcify.dev/server/v2/contract/${chain}/${a}?fields=sources,compilation,proxyResolution`);
-    if (r.status === 404) return undefined;
-    if (!r.ok)
-      throw new Error(
-        r.status === 400
-          ? `Sourcify does not accept ${a} on chain ${chain}. Check the address and the chain.`
-          : `Sourcify answered ${r.status}. Try again in a moment.`,
-      );
-    return (await r.json()) as Answer;
+    for (let attempt = 1; ; attempt++) {
+      const r = await get(`https://sourcify.dev/server/v2/contract/${chain}/${a}?fields=sources,compilation,proxyResolution`);
+      if (r.ok) return (await r.json()) as Answer;
+      if (r.status === 404) return undefined;
+      if (r.status === 400) throw new Error(`Sourcify does not accept ${a} on chain ${chain}. Check the address and the chain.`);
+      // Sourcify is free and shared, and says so when it is busy.
+      if (r.status !== 429 || attempt > 4) throw new Error(`Sourcify is busy (it answered ${r.status}). Try again in a minute.`);
+      await new Promise((done) => setTimeout(done, attempt * 1500));
+    }
   };
   let found = await ask(address);
   const missing = (a: string, what: string) =>

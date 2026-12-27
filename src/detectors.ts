@@ -112,6 +112,30 @@ export const RULES: Rule[] = [
     help: "The vault values another token by its live balance and a quote (an oracle, an exchange rate, another vault's convertToAssets). Anyone can transfer that token in, or stake it on the vault's behalf, and the share price jumps at once. If the token can be bought for less than the quote says, that is a profit taken from the other depositors. Count only what the vault itself put there (keep the amount in storage), or cap how far the share price may move at a time.",
   },
   {
+    id: '4626-UNBURNED',
+    severity: 'critical',
+    title: 'Pays out for shares it does not take',
+    help: 'Every way out has to burn the shares it pays for, before it pays. Check emergency exits too: they are written last and tested least.',
+  },
+  {
+    id: '4626-CALLDATA',
+    severity: 'high',
+    title: 'Runs a call the caller wrote',
+    help: 'A public function that forwards bytes from its caller to another contract acts with the rights of the vault. Restrict who may call it, or build the call inside the contract from checked values (route, recipient, minimum amount).',
+  },
+  {
+    id: '4626-SPOT',
+    severity: 'high',
+    title: "Share value read from a pool's current state",
+    help: 'get_dy, calc_withdraw_one_coin, getReserves, slot0 and their like answer for this very moment, and a flash loan decides what that is. Value positions with an independent price and compare it with the pool, or use a time-weighted one.',
+  },
+  {
+    id: '4626-SLIPPAGE',
+    severity: 'medium',
+    title: 'Anyone can make it trade at any price',
+    help: 'A harvest that everyone may call must not accept zero as the minimum. Derive the minimum from an independent price, or let only a keeper with a private route call it.',
+  },
+  {
     id: '4626-INVERTED',
     severity: 'high',
     title: 'Inverted price can round down to zero',
@@ -666,8 +690,8 @@ function check7984({ fn, stateVars, nodeText, add }: Ctx) {
 
 // ---------- ERC-4626 exchange rate as an oracle ----------
 
-const RATE_FNS = new Set(['convertToAssets', 'previewRedeem', 'pricePerShare', 'getPricePerFullShare', 'getRate', 'exchangeRate']);
-const PRICING = /price|valu|collateral|health|oracle|ltv|borrow|liquidat|answer|rate/i;
+const RATE_FNS = /^(convertTo[A-Z]\w*|convert[A-Z][A-Z]\w*|previewRedeem|pricePerShare|getPricePerFullShare|getRate|exchangeRate)$/;
+const PRICING = /price|valu|collateral|health|oracle|ltv|borrow|liquidat|answer|rate|feed|rounddata/i;
 
 /**
  * A live ERC-4626 rate read from another contract in a pricing context, and not bounded by a
@@ -684,7 +708,7 @@ function checkRateOracle({ fn, contract, nodeText, add }: Ctx) {
       (m) => [...referencedIds(m)].some((id) => ids.has(id)) || collect(m, (x) => x === call).length > 0,
     );
   walk(fn.body, (c, parents) => {
-    if (c.nodeType !== 'FunctionCall' || c.expression?.nodeType !== 'MemberAccess' || !RATE_FNS.has(c.expression.memberName)) return;
+    if (c.nodeType !== 'FunctionCall' || c.expression?.nodeType !== 'MemberAccess' || !RATE_FNS.test(c.expression.memberName)) return;
     const target = c.expression.expression;
     if (!typeOf(target).startsWith('contract ') || nodeText(target) === 'this') return;
     const parent = parents[parents.length - 1];
@@ -692,4 +716,28 @@ function checkRateOracle({ fn, contract, nodeText, add }: Ctx) {
     if (bounded(new Set(local === undefined ? [] : [local]), c)) return;
     add('4626-ORACLE', c, `${nodeText(c.expression)}(…) is the vault's live exchange rate; a donation can move it within one transaction.`);
   });
+  // The same call made by hand: vault.staticcall(abi.encodeWithSignature("convertToAssets(uint256)", 1e18))
+  for (const c of calls(fn.body)) {
+    const signature = c.expression?.memberName === 'encodeWithSignature' ? String(c.arguments?.[0]?.value ?? '') : '';
+    if (RATE_FNS.test(signature.split('(')[0]))
+      add('4626-ORACLE', c, `${signature} is the vault's live exchange rate; a donation can move it within one transaction.`);
+  }
+  // The same rate worked out by hand: the vault's totalAssets() over its totalSupply().
+  const outside = (name: RegExp) =>
+    calls(fn.body).find(
+      (c) => c.expression?.nodeType === 'MemberAccess' && name.test(c.expression.memberName) && typeOf(c.expression.expression).startsWith('contract '),
+    );
+  const assets = outside(/^(totalAssets|totalUnderlying|getTotalPooledEther)$/);
+  const supply = outside(/^(totalSupply|totalShares|getTotalShares)$/);
+  if (!assets || !supply) return;
+  // Both from the same place, however it is cast.
+  const from = (c: Node) => {
+    const e = c.expression.expression as Node;
+    return nodeText(e.nodeType === 'FunctionCall' && e.kind === 'typeConversion' ? e.arguments[0] : e);
+  };
+  const locals = [assets, supply]
+    .map((c) => collect(fn.body, (n) => n.nodeType === 'VariableDeclarationStatement' && n.initialValue === c)[0]?.declarations?.[0]?.id)
+    .filter((id) => id !== undefined);
+  if (from(assets) !== from(supply) || from(assets) === 'this' || bounded(new Set(locals), assets)) return;
+  add('4626-ORACLE', assets, `${from(assets)}'s total assets over its supply is its live exchange rate; a donation can move it within one transaction.`);
 }

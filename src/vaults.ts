@@ -23,6 +23,7 @@ export function checkVault(ctx: VaultCtx): void {
   ownerAuth(ctx);
   unpaidShares(ctx);
   shareValue(ctx);
+  openDoors(ctx);
 }
 
 const paths = (ctx: VaultCtx, fn: Node) => expand(fn, ctx.byId, ctx.nodeText, ctx.bases);
@@ -148,7 +149,8 @@ function unpaidShares(ctx: VaultCtx) {
           paid = true;
       }
     }
-    if (!minted || paid) continue;
+    // A function only the owner or a router may call can count on being paid some other way.
+    if (!minted || paid || !openToAnyone(ctx, scopes)) continue;
     const at = [minted.of, ...scopes.map((s) => s.of)].find(
       (f) => f.nodeType === 'FunctionDefinition' && ctx.own(f) && !['view', 'pure'].includes(f.stateMutability),
     );
@@ -321,6 +323,256 @@ function isSeeded(ctx: VaultCtx): boolean {
       ),
     )
   );
+}
+
+// ---------- what anyone can make the vault do ----------
+
+/** Conditions that have to hold for the call to go on. A `require(a && b)` gives both; `if (a || b) revert` gives neither a nor b. */
+function gates(body: Node): Node[][] {
+  const split = (n: Node, op: string): Node[] =>
+    n.nodeType === 'TupleExpression' && n.components?.length === 1
+      ? split(n.components[0], op)
+      : n.nodeType === 'BinaryOperation' && n.operator === op
+        ? [...split(n.leftExpression, op), ...split(n.rightExpression, op)]
+        : [n];
+  const stops = (n: Node | undefined) =>
+    !!n && collect(n, (x) => x.nodeType === 'RevertStatement' || (x.nodeType === 'FunctionCall' && /^(revert|require)$/.test(calleeName(x)))).length > 0;
+  const out: Node[][] = [];
+  for (const c of calls(body))
+    if (/^(require|assert)$/.test(calleeName(c)) && c.arguments?.[0]) for (const part of split(c.arguments[0], '&&')) out.push(split(part, '||'));
+  for (const f of collect(body, (n) => n.nodeType === 'IfStatement')) {
+    if (stops(f.trueBody)) for (const part of split(f.condition, '||')) out.push(split(part, '&&'));
+    // modifier only() { if (msg.sender == owner) _; }
+    else if (collect(f.trueBody, (n) => n.nodeType === 'PlaceholderStatement').length) for (const part of split(f.condition, '&&')) out.push(split(part, '||'));
+  }
+  return out;
+}
+
+/**
+ * True when nothing on the way can stop a stranger. A branch on msg.sender stops nobody, and neither does a
+ * whitelist that a flag turns off. `msg.sender == tx.origin` and isContract() keep contracts out, not people.
+ */
+function openToAnyone(ctx: VaultCtx, scopes: Scope[]): boolean {
+  const DECIDES = /role|auth|allowed|canCall|operator|keeper|owner|admin|govern|whitelist|permission|manager|strategist/i;
+  for (const s of scopes) {
+    const sender = (n: Node | undefined) => !!n && SENDER.test(resolved(ctx, s, n));
+    const asks = (n: Node): boolean => {
+      if (/tx\.origin|address\(0\)/.test(ctx.nodeText(n))) return false;
+      if (n.nodeType === 'UnaryOperation') return asks(n.subExpression);
+      if (n.nodeType === 'BinaryOperation' && ['==', '!='].includes(n.operator))
+        return sender(n.leftExpression) || sender(n.rightExpression) || asks(n.leftExpression) || asks(n.rightExpression);
+      if (n.nodeType === 'IndexAccess') return typeOf(n) === 'bool' && (sender(n.indexExpression) || asks(n.baseExpression));
+      if (n.nodeType !== 'FunctionCall') return false;
+      // isOwner() looks at the sender itself; hasRole(KEEPER, msg.sender) is told.
+      const target = ctx.byId.get(calleeOf(n)?.referencedDeclaration);
+      return (
+        (DECIDES.test(calleeName(n)) && (n.arguments ?? []).some(sender)) || (!n.arguments?.length && !!target?.body && SENDER.test(ctx.nodeText(target.body)))
+      );
+    };
+    if (gates(s.body).some((any) => any.every(asks))) return false;
+    for (const st of collect(s.body, (n) => n.nodeType === 'ExpressionStatement' && n.expression?.nodeType === 'FunctionCall')) {
+      const c = st.expression as Node;
+      if (/check|enforce|require|only|assert/i.test(calleeName(c)) && DECIDES.test(calleeName(c)) && (c.arguments ?? []).some(sender)) return false;
+    }
+    // Whoever signed it decides.
+    if (calls(s.body).some((c) => /recover|isValidSignature|verify(?!Call)/i.test(calleeName(c)))) return false;
+  }
+  return true;
+}
+
+const TRADES = /^(swap\w*|exchange(_underlying|_multiple)?|add_liquidity|addLiquidity\w*|remove_liquidity\w*|removeLiquidity\w*|exactInput\w*)$/;
+/** What a pool says something is worth right now. One large trade changes the answer, and a second one changes it back. */
+const SPOT =
+  /^(get_dy(_underlying)?|calc_withdraw_one_coin|calc_token_amount|getReserves|slot0|getAmountsOut|getAmountOut|quoteExactInput\w*|getSpotPrice\w*|spotPrice)$/;
+const VALUE = [
+  ...NAV,
+  'investedUnderlyingBalance',
+  'underlyingBalanceWithInvestment',
+  'estimatedTotalAssets',
+  'balanceOfPool',
+  'pricePerShare',
+  'getPricePerFullShare',
+  'convertToAssets',
+  'getTvl',
+];
+
+const outward = (c: Node) => /^contract /.test(typeOf(calleeOf(c)?.expression));
+const PAY_OUT = /^(safeTransfer|transfer|safeTransferETH|sendValue)$/;
+
+function openDoors(ctx: VaultCtx) {
+  const has = (...names: string[]) => names.some((n) => effective(ctx.bases, n));
+  const vault = (has('deposit', 'mint') && has('withdraw', 'redeem', 'burn')) || has('totalAssets');
+  // A strategy holds the vault's money, and its harvest is usually open to everyone.
+  const strategy = has('harvest', 'compound', 'tend', 'reinvest', 'investedUnderlyingBalance', 'estimatedTotalAssets');
+  if (!vault && !strategy) return;
+
+  const seen = new Set<string>();
+  for (const b of ctx.bases)
+    for (const fn of b.nodes as Node[]) {
+      if (fn.nodeType !== 'FunctionDefinition' || !fn.body || fn.kind !== 'function' || !isPublic(fn) || !ctx.own(fn)) continue;
+      const key = `${fn.name}(${params(fn).map((p) => typeOf(p))})`;
+      if (seen.has(key)) continue; // overridden further down
+      seen.add(key);
+      if (['view', 'pure'].includes(fn.stateMutability)) continue;
+      const scopes = paths(ctx, fn);
+      const open = openToAnyone(ctx, scopes);
+      if (vault) unburned(ctx, fn, scopes);
+      if (open && vault) callerData(ctx, fn, scopes);
+      if (open) noMinimum(ctx, fn, scopes);
+    }
+  spotValue(ctx);
+}
+
+/**
+ * The caller is paid for all the shares they hold, and still holds them afterwards
+ * (Eleven Finance's emergencyBurn, June 2021: $4.5M).
+ */
+function unburned(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
+  const all = /^(?:convertToAssets|previewRedeem)?\(?balanceOf\((?:address\()?(?:msg\.sender|_msgSender\(\))\)?\)\)?$/;
+  let paid: { scope: Scope; call: Node } | undefined;
+  for (const s of scopes) {
+    const events = new Set(collect(s.body, (n) => n.nodeType === 'EmitStatement').map((e) => e.eventCall as Node));
+    for (const c of calls(s.body)) {
+      if (events.has(c)) continue;
+      const what = calleeName(c);
+      const args = (c.arguments ?? []) as Node[];
+      const inside = calleeOf(c)?.nodeType === 'Identifier' || /^super\b/.test(ctx.nodeText(calleeOf(c)!));
+      if (/burn|withdraw/i.test(what) && (inside || /burn/i.test(what))) return;
+      if (/^_?(transfer|transferFrom|update|debit|decrease)/i.test(what) && inside) return;
+      if (PAY_OUT.test(what) && !inside && args.length >= 2 && SENDER.test(resolved(ctx, s, args.at(-2)!)) && all.test(strip(resolved(ctx, s, args.at(-1)!))))
+        paid ??= { scope: s, call: c };
+    }
+  }
+  if (!paid) return;
+  // A balance written by hand counts as taking the shares.
+  const written = scopes.some(
+    (s) =>
+      collect(
+        s.body,
+        (n) =>
+          (n.nodeType === 'Assignment' && n.leftHandSide?.nodeType === 'IndexAccess' && SENDER.test(resolved(ctx, s, n.leftHandSide.indexExpression))) ||
+          (n.nodeType === 'UnaryOperation' && n.operator === 'delete'),
+      ).length,
+  );
+  if (written) return;
+  ctx.report(
+    '4626-UNBURNED',
+    paid.call,
+    fn,
+    `${fn.name}() pays the caller for every share they hold and never takes the shares away. They can call it again, or withdraw as usual afterwards.`,
+  );
+}
+
+/** The caller hands over the bytes of a call, and the vault makes that call itself, with its own tokens and approvals (sBOLD, November 2026: $3.43M). */
+function callerData(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
+  if (/^(multicall|aggregate|batch)$/i.test(fn.name)) return;
+  const holdsBytes = (t: Node | undefined): boolean => {
+    if (!t) return false;
+    if (t.nodeType === 'ArrayTypeName') return holdsBytes(t.baseType);
+    if (t.nodeType === 'ElementaryTypeName') return t.name === 'bytes';
+    const d = ctx.byId.get(t.referencedDeclaration ?? t.pathNode?.referencedDeclaration);
+    return d?.nodeType === 'StructDefinition' && (d.members ?? []).some((m: Node) => holdsBytes(m.typeName));
+  };
+  if (!params(fn).some((p) => holdsBytes(p.typeName))) return;
+  for (const s of scopes)
+    for (const c of calls(s.body)) {
+      const callee = calleeOf(c);
+      const what = calleeName(c);
+      if (!/^(call|functionCall|functionCallWithValue)$/.test(what) || callee?.nodeType !== 'MemberAccess') continue;
+      const data = ((c.arguments ?? []) as Node[]).find((a) => /^bytes (memory|calldata)/.test(typeOf(a)));
+      if (!data || /^abi\.encode/.test(resolved(ctx, s, data)) || data.nodeType === 'Literal') continue;
+      const target = strip(resolved(ctx, s, what === 'call' || c.arguments.length < 2 ? callee.expression : c.arguments[0]));
+      // A call back into itself keeps msg.sender's rights only through delegatecall, and is not this mistake.
+      if (/^(address\()?this\)?$/.test(target)) continue;
+      ctx.report(
+        '4626-CALLDATA',
+        c,
+        s.of,
+        `Anyone can call ${fn.name}() and choose the bytes the vault sends here. The call runs as the vault, with whatever it holds or has approved.`,
+      );
+      return;
+    }
+}
+
+/** True when what a trade returned, or a quote taken for it, is measured against something. */
+function compared(s: Scope, trade: Node): boolean {
+  const from = new Set<number>();
+  const counts = (n: Node | undefined) => !!n && collect(n, (x) => x === trade || (x.nodeType === 'FunctionCall' && SPOT.test(calleeName(x)))).length > 0;
+  for (const d of collect(s.body, (n) => n.nodeType === 'VariableDeclarationStatement'))
+    if (counts(d.initialValue)) for (const v of d.declarations ?? []) if (v) from.add(v.id);
+  for (const a of collect(s.body, (n) => n.nodeType === 'Assignment'))
+    if (counts(a.rightHandSide)) for (const id of referencedIds(a.leftHandSide)) from.add(id);
+  return collect(s.body, (n) => n.nodeType === 'BinaryOperation' && ['<', '<=', '>', '>='].includes(n.operator)).some(
+    (n) => counts(n) || [...referencedIds(n)].some((id) => from.has(id) && !/^(int_const) 0/.test(typeOf(n.rightExpression))),
+  );
+}
+
+/** Anyone can make it trade, and it takes whatever it gets (MooCAKE, November 2022; Dyson, June 2024). */
+function noMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
+  const tiny = (s: Scope, n: Node | undefined) => !!n && /^(0|1)$/.test(strip(resolved(ctx, s, n)));
+  for (const s of scopes)
+    for (const c of calls(s.body)) {
+      const what = calleeName(c);
+      if (!TRADES.test(what) || !outward(c) || !ctx.own(s.of)) continue;
+      const args = (c.arguments ?? []) as Node[];
+      const declared = ctx.byId.get(calleeOf(c)?.referencedDeclaration);
+      const names = declared ? params(declared).map((p) => p.name as string) : [];
+      const isMin = (n: string) => /min/i.test(n) && !/time|tick/i.test(n);
+      let least = args.filter((_, i) => isMin(names[i] ?? ''));
+      // Interfaces are often copied without parameter names; these have one order everywhere.
+      if (!least.length && names.every((n) => !n)) {
+        const i = /^swapExact(ETH|AVAX|BNB)/.test(what)
+          ? 0
+          : /^swapExact/.test(what)
+            ? 1
+            : /^exchange/.test(what)
+              ? 3
+              : /^(add_liquidity|remove_liquidity)/.test(what)
+                ? args.length - 1
+                : -1;
+        least = args[i] ? [args[i]] : [];
+      }
+      // Uniswap's V3 router takes a struct.
+      for (const a of args) {
+        let made = a.nodeType === 'Identifier' ? undefined : a;
+        if (a.nodeType === 'Identifier')
+          for (const d of collect(s.body, (x) => x.nodeType === 'VariableDeclarationStatement' && x.declarations?.[0]?.id === a.referencedDeclaration))
+            made = d.initialValue ?? undefined;
+        if (made?.nodeType !== 'FunctionCall' || made.kind !== 'structConstructorCall') continue;
+        const struct = ctx.byId.get(made.expression?.referencedDeclaration);
+        const fields: string[] = made.names?.length ? made.names : (struct?.members ?? []).map((m: Node) => m.name);
+        least = least.concat((made.arguments as Node[]).filter((_, i) => isMin(fields[i] ?? '')));
+      }
+      if (!least.length || !least.every((n) => tiny(s, n))) continue;
+      if (compared(s, c)) continue;
+      ctx.report(
+        '4626-SLIPPAGE',
+        c,
+        s.of,
+        `Anyone can call ${fn.name}(), and this trade accepts any price. Moving the pool first and back afterwards takes the difference from the vault.`,
+      );
+      return;
+    }
+}
+
+/** The value of a share is read from a pool's state at this very moment (Harvest, October 2020). */
+function spotValue(ctx: VaultCtx) {
+  for (const name of VALUE) {
+    const fn = effective(ctx.bases, name);
+    if (!fn || !isPublic(fn) || !/^uint/.test(typeOf(fn.returnParameters?.parameters?.[0]))) continue;
+    const scopes = paths(ctx, fn);
+    for (const s of scopes) {
+      const c = calls(s.body).find((x) => SPOT.test(calleeName(x)) && outward(x));
+      if (!c || !ctx.own(s.of)) continue;
+      ctx.report(
+        '4626-SPOT',
+        c,
+        s.of,
+        `${fn.name}() takes ${calleeName(c)}() from a pool as it is right now. A large trade moves it, and with it the price of a share, for as long as one transaction needs.`,
+      );
+      return;
+    }
+  }
 }
 
 // ---------- prices that round to zero ----------

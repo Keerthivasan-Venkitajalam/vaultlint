@@ -73,8 +73,8 @@ export async function source(c: Case): Promise<Deployed> {
       d = c.address ? await fetchDeployed(c.address, c.chain) : await fromRepo(c);
       break;
     } catch (e) {
-      if (attempt > 2 || /no verified source|is written in|does not accept/.test(String(e))) throw e;
-      await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      if (attempt > 5 || /no verified source|is written in|does not accept/.test(String(e))) throw e;
+      await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
     }
   }
   writeFileSync(file, JSON.stringify(d));

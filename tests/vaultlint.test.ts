@@ -1,7 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compile, type CompileResult } from '../src/compile';
 import { compileSources } from '../src/compile-core';
 import { compileDeployed, deployedOptions, fetchDeployed, ownFiles } from '../src/deployed';
@@ -10,7 +11,8 @@ import { asyncInvariantSuite } from '../src/async-invariants';
 import { invariantSuite } from '../src/invariants';
 import { applyFixes, FIXABLE, suggestFix } from '../src/fixes';
 import { highlight, toHtml } from '../src/html';
-import { toMarkdown, toSarif } from '../src/report';
+import { toJson, toMarkdown, toSarif, toText } from '../src/report';
+import { solcRelease } from '../src/solc-release';
 
 const FILES = [
   'fixtures/ConfidentialVaultFlawed.sol',
@@ -105,7 +107,12 @@ describe('detectors', () => {
       .filter((f) => f.rule === '4626-ORACLE')
       .map(key)
       .sort();
-    expect(got).toEqual(['4626-ORACLE VaultCollateralOracleFlawed.collateralValue', '4626-ORACLE VaultCollateralOracleFlawed.price']);
+    expect(got).toEqual([
+      '4626-ORACLE HandmadeOracleFlawed.exchangeRate',
+      '4626-ORACLE HandmadeOracleFlawed.latestRoundData',
+      '4626-ORACLE VaultCollateralOracleFlawed.collateralValue',
+      '4626-ORACLE VaultCollateralOracleFlawed.price',
+    ]);
     expect(findings.filter((f) => f.contract === 'VaultRouter')).toEqual([]);
   });
 
@@ -115,8 +122,15 @@ describe('detectors', () => {
       'critical 4626-AUTH RwaVaultFlawed.withdraw:22',
       'critical 4626-AUTH RwaVaultFlawed.redeem:28',
       'critical 4626-UNPAID StakingFlawed._deposit:109',
+      'critical 4626-UNBURNED OpenDoorsFlawed.emergencyExit:246',
+      'critical 4626-UNPAID BranchFlawed._deposit:319',
       'high 4626-NAV Holdings.valueOf:132',
       'high 4626-INVERTED PairFlawed.updateExchangeRate:189',
+      'high 4626-SPOT OpenDoorsFlawed.totalAssets:240',
+      'high 4626-CALLDATA OpenDoorsFlawed._trade:255',
+      'medium 4626-SLIPPAGE OpenDoorsFlawed.harvest:261',
+      'medium 4626-SLIPPAGE HarvestFlawed.harvest:359',
+      'medium 4626-SLIPPAGE HarvestFlawed.compound:363',
     ]);
   });
 
@@ -229,10 +243,72 @@ describe('deployed contracts', () => {
     await expect(fetchDeployed(VAULT, 1, sourcify({ [VAULT]: answer('v.vy:v', {}, undefined, 'Vyper') }).get)).rejects.toThrow('written in Vyper');
   });
 
+  it('wait when Sourcify is busy, and say so when it stays that way', async () => {
+    const say = (...codes: number[]) => {
+      const get = (async () => {
+        const status = codes.shift()!;
+        return { ok: status === 200, status, json: async () => answer('V.sol:V', { 'V.sol': '' }) };
+      }) as unknown as typeof fetch;
+      return fetchDeployed(VAULT, 1, get);
+    };
+    expect((await say(429, 200)).name).toBe('V.sol:V');
+    await expect(say(503)).rejects.toThrow('busy (it answered 503)');
+    await expect(say(400)).rejects.toThrow('does not accept');
+  });
+
   it('leave out library contracts in a flattened file', async () => {
     const d = await fetchDeployed(VAULT, 1, sourcify({ [VAULT]: answer('V.sol:V', { 'V.sol': 'contract V {}' }) }).get);
     const { skip } = deployedOptions(d);
     expect(['ERC20', 'Ownable', 'ReentrancyGuard', 'V', 'Strategy'].map((n) => skip!(n))).toEqual([true, true, true, false, false]);
+  });
+});
+
+describe('older compilers', () => {
+  const dir = 'tests/.generated/solc';
+  const real = readFileSync(createRequire(import.meta.url).resolve('solc/soljson.js'));
+  const sha = (b: Buffer) => `0x${createHash('sha256').update(b).digest('hex')}`;
+  const serve = (sha256: string) => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url.split('/bin/')[1]);
+      const list = JSON.stringify({ builds: [{ path: 'soljson-v0.8.99.js', longVersion: '0.8.99+commit.test', sha256 }] });
+      return new Response(url.endsWith('list.json') ? list : new Uint8Array(real));
+    });
+    return asked;
+  };
+  beforeEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('are downloaded once, and run only when they match their published hash', async () => {
+    const asked = serve(sha(real));
+    const solc = await solcRelease('0.8.99+commit.test', dir);
+    expect(compileSources(solc, { 'A.sol': 'contract A {}' }, () => ({ error: 'none' })).errors).toEqual([]);
+    await solcRelease('0.8.99+commit.test', dir);
+    expect(asked).toEqual(['list.json', 'soljson-v0.8.99.js']);
+    // Somebody changes the file on disk.
+    writeFileSync(`${dir}/soljson-v0.8.99.cjs`, 'module.exports = 1');
+    await expect(solcRelease('0.8.99+commit.test', dir)).rejects.toThrow('does not match its published SHA-256');
+  });
+
+  it('are refused when the download is not what was published, or was never published', async () => {
+    serve(sha(Buffer.from('something else')));
+    await expect(solcRelease('0.8.99+commit.test', dir)).rejects.toThrow('does not match its published SHA-256');
+    expect(existsSync(`${dir}/soljson-v0.8.99.cjs`)).toBe(false);
+    await expect(solcRelease('0.4.0+commit.nope', dir)).rejects.toThrow('no official Solidity build');
+    vi.stubGlobal('fetch', async () => new Response('', { status: 500 }));
+    await expect(solcRelease('0.4.1+commit.nope', dir)).rejects.toThrow('Could not download');
+  });
+});
+
+describe('text and JSON reports', () => {
+  it('name the place, the reason, the fix and the totals', () => {
+    const some = findings.filter((f) => f.rule === '4626-AUTH');
+    const text = toText([{ ...some[0], fix: { description: 'Ask who is calling', edits: [] } } as Finding, some[1]]);
+    expect(text).toContain('CRITICAL 4626-AUTH\n         fixtures/HackedPatterns.sol:22  RwaVaultFlawed.withdraw\n');
+    expect(text).toContain('fix: Ask who is calling');
+    expect(text.trimEnd().endsWith('2 findings (2 critical, 0 high, 0 medium, 0 low)')).toBe(true);
+    expect(toText([])).toBe('No findings.\n');
+    expect(JSON.parse(toJson(some)).findings).toHaveLength(2);
   });
 });
 

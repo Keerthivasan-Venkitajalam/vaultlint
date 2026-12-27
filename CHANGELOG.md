@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-28
+
+### Added
+- `vaultlint audit --address 0x… [--chain base]` checks a deployed contract from its verified source on Sourcify: it follows proxies, uses the exact compiler version, and reads the project's own files only.
+- A backtest (`npm run backtest`, [docs/BACKTEST.md](docs/BACKTEST.md)): 28 vaults that were robbed between 2020 and 2026 and 22 that were not, on their exact source. The rules catch 15 of the 28 today. Frozen before 19 of them were read, they had caught 2 of those 19.
+- Eight rules taken from real losses:
+  - `4626-AUTH` (critical): `withdraw`/`redeem` that never ask whether the caller may spend the owner's shares (YieldCore).
+  - `4626-UNPAID` (critical): a public way in that mints without collecting the assets (Meta Pool).
+  - `4626-UNBURNED` (critical): an exit that pays for shares and leaves them in place (Eleven Finance).
+  - `4626-NAV` (high): a share price that counts tokens anyone can send in, at a quoted price (Summer.fi, sBOLD, Vault4626).
+  - `4626-CALLDATA` (high): a public function that runs a call its caller wrote (sBOLD, ALP).
+  - `4626-SPOT` (high): a share price read from a pool's state at that moment.
+  - `4626-INVERTED` (high): a rate that becomes zero when the price is large enough (Resupply).
+  - `4626-SLIPPAGE` (medium): a trade anyone can trigger, with a minimum of zero (mooCAKECTX, Dyson).
+- `FHE-BALANCE-DISCLOSED` (high): `FHE.makePubliclyDecryptable` on a per-account balance.
+- `// vaultlint-ignore RULE: reason` silences one rule on one line.
+- A website (`npm run build:site`) that checks any deployed vault in the browser. The playground moved to `/playground/`.
+
+### Changed
+- `4626-ORACLE` also sees a rate worked out by hand (`totalAssets()` over `totalSupply()`) and one asked for with a raw call, and looks at price feeds (`latestRoundData`).
+- Overridden functions, `super` calls and libraries are followed, and rules about a whole vault look at the contract that is deployed.
+
 ## [1.3.1] - 2026-12-15
 
 ### Changed
@@ -58,7 +80,10 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - First release: fhEVM and ERC-4626 rules on the typed solc AST, SARIF output, GitHub Action, ERC-4626 Foundry property-suite generator.
 
-[Unreleased]: ../../compare/v1.2.0...HEAD
+[Unreleased]: ../../compare/v1.4.0...HEAD
+[1.4.0]: ../../compare/v1.3.1...v1.4.0
+[1.3.1]: ../../compare/v1.3.0...v1.3.1
+[1.3.0]: ../../compare/v1.2.0...v1.3.0
 [1.2.0]: ../../compare/v1.1.0...v1.2.0
 [1.1.0]: ../../compare/v1.0.0...v1.1.0
 [1.0.0]: ../../releases/tag/v1.0.0

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Solc } from './compile-core';
 
 const OFFICIAL = 'https://binaries.soliditylang.org/bin';
@@ -34,5 +34,5 @@ export async function solcRelease(version: string, dir = join(process.env.XDG_CA
   // Checked every time, also when it comes from disk: this file is about to be run.
   if (`0x${createHash('sha256').update(bytes).digest('hex')}` !== build.sha256) throw new Error(`${build.path} does not match its published SHA-256 hash.`);
   if (!existsSync(file)) writeFileSync(file, bytes);
-  return wrapper(require(file));
+  return wrapper(require(resolve(file)));
 }

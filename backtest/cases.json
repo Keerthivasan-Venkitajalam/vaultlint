@@ -1,0 +1,552 @@
+{
+ "hacks": [
+  {
+   "id": "harvest",
+   "name": "Harvest Finance",
+   "date": "2020-10-26",
+   "lost": "$33.8M",
+   "address": "0xd55ada00494d96ce1029c201425249f9dfd216cc",
+   "chain": 1,
+   "cause": "The strategy valued itself with calc_withdraw_one_coin(), asked through a second contract. A flash loan moved the pool.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2020-10/HarvestFinance_exp.sol"
+   ],
+   "note": "vaultlint marks this function, but for the yCRV vault's rate, which is not what was moved. Counted as missed."
+  },
+  {
+   "id": "yearn-ydai",
+   "name": "Yearn, yDAI",
+   "date": "2021-02-04",
+   "lost": "$11M",
+   "address": "0x9c211BFa6DC329C5E757A223Fb72F5481D676DC1",
+   "chain": 1,
+   "cause": "Deposits went into Curve at a price an attacker had just moved, inside a slippage limit that was too loose.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://github.com/yearn/yearn-security/blob/master/disclosures/2021-02-04.md"
+   ]
+  },
+  {
+   "id": "value-defi",
+   "name": "Value DeFi, vSafe WBNB",
+   "date": "2021-05-08",
+   "lost": "$3.8M",
+   "address": "0xD4BBF439d3EAb5155Ca7c0537E583088fB4CFCe8",
+   "chain": 56,
+   "cause": "Shares were priced from Alpaca's balance in the middle of Alpaca's own call.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://inspexco.medium.com/value-defis-invalid-share-calculation-exploit-in-depth-analysis-1c8f97c1416e",
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2021-05/ValueDefi_exp.sol"
+   ],
+   "note": "5,346 BNB. Reports differ on the total."
+  },
+  {
+   "id": "eleven",
+   "name": "Eleven Finance",
+   "date": "2021-06-22",
+   "lost": "$4.5M",
+   "address": "0x27DD6E51BF715cFc0e2fe96Af26fC9DED89e4BE8",
+   "chain": 56,
+   "cause": "emergencyBurn() paid out every share and burned none.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "caught",
+   "expect": [
+    "4626-UNBURNED emergencyBurn"
+   ],
+   "sources": [
+    "https://peckshield.medium.com/eleven-finance-incident-root-cause-analysis-123b5675fa76",
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2021-06/Eleven_exp.sol"
+   ]
+  },
+  {
+   "id": "cream",
+   "name": "Cream Finance, yUSD",
+   "date": "2021-10-27",
+   "lost": "$130M",
+   "address": "0x338eee1f7b89ce6272f302bdc4b952c13b221f1d",
+   "chain": 1,
+   "cause": "Collateral was priced at the vault's own pricePerShare(), which a donation doubled.",
+   "seen": false,
+   "frozen": "caught",
+   "verdict": "caught",
+   "expect": [
+    "4626-ORACLE getYvTokenPrice"
+   ],
+   "sources": [
+    "https://medium.com/immunefi/hack-analysis-cream-finance-oct-2021-fc222d913fc5",
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2021-10/Cream_2_exp.sol"
+   ]
+  },
+  {
+   "id": "moo-cakectx",
+   "name": "Beefy, mooCAKECTX",
+   "date": "2022-11-07",
+   "lost": "$140K",
+   "address": "0xC2562DD7E4CAeE53DF0f9cD7d4dDDAa53bcD3D9b",
+   "chain": 56,
+   "cause": "Anyone could call harvest(), and it swapped with a minimum of zero.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "caught",
+   "expect": [
+    "4626-SLIPPAGE doswap"
+   ],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2022-11/MooCAKECTX_exp.sol"
+   ]
+  },
+  {
+   "id": "lodestar",
+   "name": "Lodestar, plvGLP",
+   "date": "2022-12-10",
+   "lost": "$5.8M",
+   "address": "0xba46f854a5b099fcea178c6e7ed047baffece5ac",
+   "chain": 42161,
+   "cause": "Collateral was priced at totalAssets over totalSupply, which a donation moved.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "caught",
+   "expect": [
+    "4626-ORACLE getPlutusExchangeRate"
+   ],
+   "sources": [
+    "https://blog.lodestarfinance.io/post-mortem-summary-13f5fe0bb336",
+    "https://www.certik.com/blog/lodestar-finance-incident-analysis"
+   ],
+   "note": "Reports range from $4M to $7M."
+  },
+  {
+   "id": "efvault-2023",
+   "name": "EFVault, first time",
+   "date": "2023-02-24",
+   "lost": "$5.1M",
+   "address": "0x80cB73074A6965F60DF59BF8fA3CE398Ffa2702c",
+   "chain": 1,
+   "cause": "An upgrade shifted the storage layout, and one variable was read as another.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-02/EFVault_exp.sol"
+   ]
+  },
+  {
+   "id": "yearn-yusdt",
+   "name": "Yearn, yUSDT",
+   "date": "2023-04-13",
+   "lost": "$11.6M",
+   "address": "0x83f798e925BcD4017Eb265844FDDAbb448f1707D",
+   "chain": 1,
+   "cause": "The vault was pointed at the wrong token when it was deployed, three years earlier.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://www.theblock.co/post/226134/exploit-involving-aave-v1-and-yearn-estimated-to-be-around-10-million-peckshield",
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-04/YearnFinance_exp.sol"
+   ]
+  },
+  {
+   "id": "0vix",
+   "name": "0VIX, vGHST",
+   "date": "2023-04-28",
+   "lost": "$2M",
+   "address": "0x738fe8a918d5e43b705fc5127450e2300f7b08ab",
+   "chain": 137,
+   "cause": "Collateral was priced at vGHST's own exchange rate, which a donation moved.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "caught",
+   "expect": [
+    "4626-ORACLE latestRoundData"
+   ],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-04/0vix_exp.sol"
+   ]
+  },
+  {
+   "id": "efvault",
+   "name": "EFVault, second time",
+   "date": "2023-08-09",
+   "lost": "$286K",
+   "address": "0x863e572b215fd67c855d973f870266cf827aea5e",
+   "chain": 1,
+   "cause": "Ether went out before the shares were counted, and the receiver called back in.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-08/EarningFram_exp.sol"
+   ],
+   "note": "The frozen rules gave a false alarm here (4626-UNPAID on a restricted mint). It is gone now."
+  },
+  {
+   "id": "zunami",
+   "name": "Zunami, UZD",
+   "date": "2023-08-13",
+   "lost": "$2M",
+   "address": "0xb40b6608b2743e691c9b54ddbdee7bf03cd79f1c",
+   "chain": 1,
+   "cause": "The value of a share came from Curve prices that a flash loan moved, three contracts away.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-08/Zunami_exp.sol"
+   ]
+  },
+  {
+   "id": "alp",
+   "name": "ALP vault",
+   "date": "2024-03-06",
+   "lost": "$10K",
+   "address": "0x1EaBb7B90fac3B4143c551a02B41e741f7457EfA",
+   "chain": 56,
+   "cause": "_swap() was public and ran any order the caller wrote.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "caught",
+   "expect": [
+    "4626-CALLDATA _swap"
+   ],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2024-03/ALP_exp.sol"
+   ]
+  },
+  {
+   "id": "dyson",
+   "name": "Dyson Money",
+   "date": "2024-06-17",
+   "lost": "52 BNB",
+   "address": "0xaFF18b43Dfb44d9b56C2B88e8569b3B0880C2a56",
+   "chain": 56,
+   "cause": "Anyone could call harvest(), and it swapped with a minimum of zero.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "caught",
+   "expect": [
+    "4626-SLIPPAGE chargeFees"
+   ],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2024-06/Dyson_money_exp.sol"
+   ]
+  },
+  {
+   "id": "venus-wusdm",
+   "name": "Venus, wUSDM market",
+   "date": "2025-02-27",
+   "lost": "$716K",
+   "repo": "VenusProtocol/oracle",
+   "commit": "62540788eaca09ff9143aa40add6988f28167313",
+   "file": "contracts/oracles/ERC4626Oracle.sol",
+   "contract": "ERC4626Oracle",
+   "compiler": "0.8.25+commit.b61c2a91",
+   "packages": {
+    "@venusprotocol/solidity-utilities": "2.0.0",
+    "@venusprotocol/governance-contracts": "2.4.0",
+    "@openzeppelin/contracts": "4.9.3",
+    "@openzeppelin/contracts-upgradeable": "4.9.3"
+   },
+   "cause": "Collateral was priced at the vault's own exchange rate, which a donation moved within one transaction.",
+   "expect": [
+    "4626-ORACLE _getUnderlyingAmount"
+   ],
+   "sources": [
+    "https://community.venus.io/t/post-mortem-wusdm-donation-attack-on-venus-zksync/5004",
+    "https://www.theblock.co/post/348785"
+   ],
+   "seen": true,
+   "frozen": "caught",
+   "verdict": "caught"
+  },
+  {
+   "id": "metapool",
+   "name": "Meta Pool, mpETH",
+   "date": "2025-06-17",
+   "lost": "$25K",
+   "note": "$27M of shares were minted; there was little to swap them for.",
+   "address": "0x3747484567119592ff6841df399cf679955a111a",
+   "chain": 1,
+   "cause": "mint() was still open and led to a _deposit() that never collects the assets.",
+   "expect": [
+    "4626-UNPAID _deposit"
+   ],
+   "sources": [
+    "https://www.coindesk.com/business/2025/06/17/liquid-staking-protocol-meta-pool-suffers-usd27m-exploit"
+   ],
+   "seen": true,
+   "frozen": "caught",
+   "verdict": "caught"
+  },
+  {
+   "id": "tokenvault",
+   "name": "TokenVault",
+   "date": "2025-06-20",
+   "lost": "$3.2K",
+   "address": "0x5b68EfE78D9951a8C347A5Dc807998c40934CD14",
+   "chain": 56,
+   "cause": "Shares bought a moment ago already earned dividends from the same transaction.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2025-06/TokenVault_exp.sol"
+   ]
+  },
+  {
+   "id": "resupply",
+   "name": "Resupply",
+   "date": "2025-06-26",
+   "lost": "$9.6M",
+   "address": "0x6e90c85a495d54c6d7E1f3400FEF1f6e59f86bd6",
+   "chain": 1,
+   "cause": "1e36 divided by an inflated price became zero, and a zero rate passes every solvency check.",
+   "expect": [
+    "4626-INVERTED _updateExchangeRate"
+   ],
+   "sources": [
+    "https://mirror.xyz/0x521CB9b35514E9c8a8a929C890bf1489F63B2C84/ygJ1kh6satW9l_NDBM47V87CfaQbn2q0tWy_rtp76OI",
+    "https://www.theblock.co/post/359764",
+    "https://blog.solidityscan.com/resupplyfi-hack-analysis-d4e3baaa294a/"
+   ],
+   "seen": true,
+   "frozen": "caught",
+   "verdict": "caught"
+  },
+  {
+   "id": "llamalend-convex",
+   "name": "StrategyLlamaLendConvex",
+   "date": "2025-07-16",
+   "lost": "$563",
+   "address": "0xD377919FA87120584B21279a491F82D5265A139c",
+   "chain": 1,
+   "cause": "The strategy's reported value could be moved around its own report.",
+   "expect": [],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2025-07/StrategyLlamaLendConvex_exp.sol"
+   ],
+   "seen": true,
+   "frozen": "missed",
+   "verdict": "missed"
+  },
+  {
+   "id": "makina",
+   "name": "Makina",
+   "date": "2026-01-20",
+   "lost": "$5.1M",
+   "address": "0x06147e073b854521c7b778280e7d7dbafb2d4898",
+   "chain": 1,
+   "cause": "Positions were valued from a Curve pool's balances through a script supplied at run time. A flash loan moved the pool.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://www.quillaudits.com/blog/hack-analysis/makina-4m-hack-explained",
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-01/makina_exp.sol"
+   ]
+  },
+  {
+   "id": "giddy",
+   "name": "Giddy, GiddyVaultV3",
+   "date": "2026-04-23",
+   "lost": "$1.3M",
+   "address": "0x5f0ad32c00641d1d2bb628ff341e0d4bb4494318",
+   "chain": 1,
+   "cause": "The signature on a swap covered only part of the swap. The rest could be rewritten.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-04/giddyvaultv3_compound_auth_exp.sol"
+   ]
+  },
+  {
+   "id": "singularity",
+   "name": "Singularity, dynBaseUSDCv3",
+   "date": "2026-04-25",
+   "lost": "$413K",
+   "address": "0x73B8c192bFc323C3eA224c88219d55DfC319E89f",
+   "chain": 8453,
+   "cause": "The oracle was set up with a pool fee that has no pools, so most of the vault was worth nothing. That is configuration, not code.",
+   "expect": [],
+   "sources": [
+    "https://www.darknavy.org/web3/exploits/singularity-fi-dynbaseusdcv3-oracle-share-inflation/"
+   ],
+   "seen": true,
+   "frozen": "missed",
+   "verdict": "missed"
+  },
+  {
+   "id": "yieldcore",
+   "name": "YieldCore, RWAVault",
+   "date": "2026-04-28",
+   "lost": "$399K",
+   "address": "0x317aA10528Ff675eF4C358ea6a5B7B5494325733",
+   "chain": 1,
+   "cause": "withdraw() and redeem() never asked whether the caller may spend the owner's shares.",
+   "expect": [
+    "4626-AUTH withdraw",
+    "4626-AUTH redeem"
+   ],
+   "sources": [
+    "https://www.darknavy.org/web3/exploits/yieldcore-rwavault-unauthorized-withdrawal/"
+   ],
+   "seen": true,
+   "frozen": "caught",
+   "verdict": "caught"
+  },
+  {
+   "id": "vault4626",
+   "name": "Vault4626",
+   "date": "2026-06-29",
+   "lost": "13.5 WETH",
+   "address": "0xD08579102fc28355C5839019b730Ce58F84E6a4d",
+   "chain": 8453,
+   "cause": "totalAssets() counted WETH anyone could send in, at a quoted price.",
+   "expect": [
+    "4626-NAV totalAssets"
+   ],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-06/Vault4626_exp.sol"
+   ],
+   "seen": true,
+   "frozen": "caught",
+   "verdict": "caught"
+  },
+  {
+   "id": "edel",
+   "name": "Edel, xStock market",
+   "date": "2026-07-01",
+   "lost": "$204K",
+   "address": "0x4c2c9df4559d80e0a7aa3c7f281704a7992f4ce2",
+   "chain": 1,
+   "cause": "The price feed multiplied the stock price by the wrapper's own convertToAssets(), which a donation moved.",
+   "seen": false,
+   "frozen": "caught",
+   "verdict": "caught",
+   "expect": [
+    "4626-ORACLE latestAnswer"
+   ],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-07/edel-xstock_exp.sol"
+   ]
+  },
+  {
+   "id": "summer",
+   "name": "Summer.fi, Term strategy",
+   "date": "2026-07-06",
+   "lost": "$6.02M",
+   "address": "0xfD899321B1FD8d75e255119766D9097C98568519",
+   "chain": 1,
+   "cause": "The strategy's value came from vault shares anyone could donate. A retired strategy left active made it profitable.",
+   "expect": [
+    "4626-NAV totalAssets"
+   ],
+   "sources": [
+    "https://gist.github.com/halaprix/52bd5e32b35be100dc40ba30539e4169"
+   ],
+   "seen": true,
+   "frozen": "caught",
+   "verdict": "caught"
+  },
+  {
+   "id": "set-protocol",
+   "name": "Set Protocol, rebalancing sets",
+   "date": "2026-10-06",
+   "lost": "13.2 ETH",
+   "address": "0x54e8371C1EC43e58fB53D4ef4eD463C17Ba8a6bE",
+   "chain": 1,
+   "cause": "Anyone could trigger a fee calculation that rounded the backing of every share up. Two sets were hit.",
+   "seen": false,
+   "frozen": "missed",
+   "verdict": "missed",
+   "expect": [],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-10/SetProtocol_exp.sol",
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-10/SetProtocolETHMACOAPY_exp.sol"
+   ]
+  },
+  {
+   "id": "sbold",
+   "name": "sBOLD",
+   "date": "2026-11-18",
+   "lost": "$3.43M",
+   "address": "0x50Bd66D59911F5e086Ec87aE43C811e0D059DD11",
+   "chain": 1,
+   "cause": "Anyone could call swap() and write the order it ran. That lifted the share price, and afterwards took back the money that had lifted it.",
+   "expect": [
+    "4626-NAV _getCollBalanceSP",
+    "4626-CALLDATA _execute"
+   ],
+   "sources": [
+    "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-11/sBOLD_exp.sol"
+   ],
+   "seen": true,
+   "frozen": "partly",
+   "verdict": "caught"
+  }
+ ],
+ "unreadable": [
+  {
+   "name": "DRLVaultV3",
+   "date": "2025-11-10",
+   "lost": "$100K",
+   "why": "source not on Sourcify"
+  },
+  {
+   "name": "LlamaLend, sDOLA market",
+   "date": "2026-03-02",
+   "lost": "$240K",
+   "why": "the oracle is written in Vyper"
+  },
+  {
+   "name": "Thetanuts, covered calls",
+   "date": "2026-04-20",
+   "lost": "0.15 WBTC",
+   "why": "source not on Sourcify"
+  },
+  {
+   "name": "Thetanuts, index vault",
+   "date": "2026-06-15",
+   "lost": "$105K",
+   "why": "source not on Sourcify"
+  },
+  {
+   "name": "Enso",
+   "date": "2026-09-09",
+   "lost": "5.6 ETH",
+   "why": "source not on Sourcify"
+  },
+  {
+   "name": "Flamincome",
+   "date": "2026-09-16",
+   "lost": "$346K",
+   "why": "the contract that values the strategy has no public source"
+  },
+  {
+   "name": "DadUSDC",
+   "date": "2026-12-25",
+   "lost": "$4.4K",
+   "why": "source not verified"
+  }
+ ]
+}

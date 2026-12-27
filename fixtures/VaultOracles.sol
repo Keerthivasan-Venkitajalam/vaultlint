@@ -55,3 +55,43 @@ contract VaultRouter {
         shares = vault.deposit(assets, msg.sender);
     }
 }
+
+/// The same rate without its name: worked out by hand, and asked for with a raw call.
+contract HandmadeOracleFlawed {
+    IERC4626 public immutable vault;
+
+    constructor(IERC4626 vault_) {
+        vault = vault_;
+    }
+
+    function exchangeRate() public view returns (uint256) {
+        uint256 assets = vault.totalAssets(); // 4626-ORACLE
+        uint256 supply = IERC4626(vault).totalSupply();
+        return (assets * 1e18) / supply;
+    }
+
+    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
+        (bool ok, bytes memory data) = address(vault).staticcall(
+            abi.encodeWithSignature("convertToAssets(uint256)", 1e18) // 4626-ORACLE
+        );
+        require(ok, "no rate");
+        return (0, int256(abi.decode(data, (uint256))), 0, block.timestamp, 0);
+    }
+}
+
+/// Worked out by hand, and capped.
+contract HandmadeOracleSafe {
+    IERC4626 public immutable vault;
+    uint256 public immutable ceiling;
+
+    constructor(IERC4626 vault_, uint256 ceiling_) {
+        vault = vault_;
+        ceiling = ceiling_;
+    }
+
+    function exchangeRate() public view returns (uint256) {
+        uint256 assets = vault.totalAssets();
+        require(assets <= ceiling, "moved too far");
+        return (assets * 1e18) / vault.totalSupply();
+    }
+}
