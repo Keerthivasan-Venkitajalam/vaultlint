@@ -1,0 +1,34 @@
+{
+ "how": "Every alert that points into a function listed in judging.json was read (npx tsx backtest/compare/candidates.mts prints them). 'yes' and 'partly' name the check that catches the hack; 'near' says why an alert that comes close does not count. A hack that is not listed for a tool got no alert about its cause.",
+ "vaultlint": {
+  "eleven": { "caught": "yes", "check": "4626-UNBURNED" },
+  "cream": { "caught": "yes", "check": "4626-ORACLE" },
+  "moo-cakectx": { "caught": "yes", "check": "4626-SLIPPAGE" },
+  "lodestar": { "caught": "yes", "check": "4626-ORACLE" },
+  "0vix": { "caught": "yes", "check": "4626-ORACLE" },
+  "alp": { "caught": "yes", "check": "4626-CALLDATA" },
+  "dyson": { "caught": "yes", "check": "4626-SLIPPAGE" },
+  "venus-wusdm": { "caught": "yes", "check": "4626-ORACLE" },
+  "metapool": { "caught": "yes", "check": "4626-UNPAID" },
+  "resupply": { "caught": "yes", "check": "4626-INVERTED" },
+  "yieldcore": { "caught": "yes", "check": "4626-AUTH" },
+  "vault4626": { "caught": "yes", "check": "4626-NAV" },
+  "edel": { "caught": "yes", "check": "4626-ORACLE" },
+  "summer": { "caught": "yes", "check": "4626-NAV" },
+  "sbold": { "caught": "yes", "check": "4626-CALLDATA" },
+  "harvest": { "caught": "no", "near": "4626-ORACLE names the yCRV vault's share price; what was moved is the Curve pool behind it." }
+ },
+ "slither": {
+  "value-defi": { "caught": "yes", "check": "reentrancy-balance", "why": "depositFor() reads balance() and calls out before it uses it." },
+  "efvault": { "caught": "yes", "check": "reentrancy-no-eth", "why": "withdraw() calls the controller, which pays out, and burns the shares after that." },
+  "alp": { "caught": "no", "near": "reentrancy-eth on the functions that lead to _swap(). The note that _swap() makes a low-level call was switched off by a comment in the source, and does not say that the caller writes the calldata." },
+  "sbold": { "caught": "no", "near": "low-level-calls and reentrancy-balance in _execute(); neither says that the caller writes the calldata." },
+  "tokenvault": { "caught": "no", "near": "Reentrancy in the same functions; the attack bought shares and sold them again, and re-entered nothing." }
+ },
+ "semgrep": {
+  "moo-cakectx": { "caught": "yes", "check": "no-slippage-check" },
+  "alp": { "caught": "yes", "check": "arbitrary-low-level-call" },
+  "yearn-ydai": { "caught": "no", "near": "curve-readonly-reentrancy on get_virtual_price() in deposit(); nothing was re-entered, the pool was out of balance." },
+  "singularity": { "caught": "no", "near": "amm-spot-price-oracle in getPrice(), which reads an average over time; the price was zero because the pool did not exist." }
+ }
+}

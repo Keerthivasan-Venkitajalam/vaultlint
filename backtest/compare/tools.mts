@@ -122,11 +122,10 @@ export async function prepare(t: Target): Promise<Prepared> {
       return n + 1;
     };
     for (const c of (out.sources[file]?.ast?.nodes ?? []) as Node[]) {
-      if (c.nodeType === 'FunctionDefinition') c.nodes = [c];
-      else if (c.nodeType !== 'ContractDefinition') continue;
+      if (c.nodeType !== 'ContractDefinition' && c.nodeType !== 'FunctionDefinition') continue;
       const [cs, cl] = c.src.split(':').map(Number);
       if (c.nodeType === 'ContractDefinition') spans.push({ file, contract: c.name, from: lineAt(cs), to: lineAt(cs + cl) });
-      for (const f of c.nodes as Node[]) {
+      for (const f of (c.nodes ?? [c]) as Node[]) {
         if (f.nodeType !== 'FunctionDefinition' && f.nodeType !== 'ModifierDefinition') continue;
         const [s, l] = f.src.split(':').map(Number);
         spans.push({ file, contract: c === f ? '' : c.name, fn: f.name || f.kind || 'fallback', from: lineAt(s), to: lineAt(s + l) });
