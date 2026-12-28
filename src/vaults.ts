@@ -347,7 +347,7 @@ function isSeeded(ctx: VaultCtx): boolean {
 // ---------- what anyone can make the vault do ----------
 
 /** Conditions that have to hold for the call to go on. A `require(a && b)` gives both; `if (a || b) revert` gives neither a nor b. */
-function gates(body: Node, nodeText: (n: Node) => string): Node[][] {
+export function gates(body: Node, nodeText: (n: Node) => string): Node[][] {
   const split = (n: Node, op: string): Node[] =>
     n.nodeType === 'TupleExpression' && n.components?.length === 1
       ? split(n.components[0], op)

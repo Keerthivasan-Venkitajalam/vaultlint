@@ -12,7 +12,7 @@ import { BEACON, contractOf, type FollowTools, type World } from './follow';
 import { selector, words } from './keccak';
 import { layoutOf, sizeOf, type Variable } from './layout';
 import { calleeName, calleeOf, calls, effective, expand, isPublic, params, type Scope } from './scope';
-import { openToAnyone, VALUE } from './vaults';
+import { gates, openToAnyone, VALUE } from './vaults';
 
 /** risk: something is wrong now. note: worth knowing before trusting it. ok: looked at, and fine. */
 export type Level = 'risk' | 'note' | 'ok';
@@ -112,17 +112,17 @@ async function firstDeposit(ctx: Ctx, findings: Finding[]): Promise<Reading | un
       return {
         id: 'FIRST-DEPOSIT',
         level: 'risk',
-        says: `There are ${made} right now, and the share price follows the raw balance. The next deposit can be taken with a donation (the inflation attack).`,
+        says: `The vault has ${made} right now, and the share price follows the raw balance. The next deposit can be taken with a donation (the inflation attack).`,
         asked,
       };
     if (exposed)
       return {
         id: 'FIRST-DEPOSIT',
         level: 'note',
-        says: `There are ${made} right now and no virtual-share offset. A donation can make the next depositor lose part of the deposit, at a cost to whoever sends it.`,
+        says: `The vault has ${made} right now and no virtual-share offset. A donation can make the next depositor lose part of the deposit, at a cost to whoever sends it.`,
         asked,
       };
-    return { id: 'FIRST-DEPOSIT', level: 'ok', says: `There are ${made} yet. The code does not let a donation set the price of the first one.`, asked };
+    return { id: 'FIRST-DEPOSIT', level: 'ok', says: `The vault has ${made} yet. The code does not let a donation set the price of the first one.`, asked };
   }
   return { id: 'FIRST-DEPOSIT', level: 'ok', says: 'The vault has depositors: the first-deposit attack is not possible in this state.', asked };
 }
@@ -397,29 +397,24 @@ async function owner(ctx: Ctx): Promise<Reading | undefined> {
   return undefined;
 }
 
-/** Functions that only the owner may call, by the names of the check. */
+/** Functions that let the owner through and stop strangers: the condition that does it has to name the owner. */
 function guarded(ctx: Ctx, name: string): string[] {
   const out = new Set<string>();
   const seen = new Set<string>();
-  const check = new RegExp(`\\b(${name}|_${name}|only${name}|_check${name})\\b`, 'i');
+  const check = new RegExp(`^_?(is)?${name}$`, 'i');
+  // withdraw(shares, receiver, owner): that owner is a parameter, whoever holds the shares.
+  const names = (n: Node) => {
+    const d = n.nodeType === 'Identifier' && check.test(n.name) ? ctx.reader.byId.get(n.referencedDeclaration) : undefined;
+    return !!d?.stateVariable || d?.nodeType === 'FunctionDefinition';
+  };
   for (const b of ctx.bases)
     for (const fn of b.nodes as Node[]) {
       if (fn.nodeType !== 'FunctionDefinition' || !fn.body || fn.kind !== 'function' || !isPublic(fn) || seen.has(fn.name)) continue;
       seen.add(fn.name);
       if (['view', 'pure'].includes(fn.stateMutability) || /^(transferOwnership|renounceOwnership|acceptOwnership)$/.test(fn.name)) continue;
       const scopes = expand(fn, ctx.reader.byId, ctx.nodeText, ctx.bases);
-      const names = `${(fn.modifiers ?? []).map((m: Node) => m.modifierName?.name).join(' ')} ${scopes
-        .flatMap((s) =>
-          collect(s.body, (n) => {
-            if (n.nodeType !== 'Identifier' || !check.test(n.name)) return false;
-            // withdraw(shares, receiver, owner): that owner is whoever holds the shares.
-            const d = ctx.reader.byId.get(n.referencedDeclaration);
-            return !!d?.stateVariable || d?.nodeType === 'FunctionDefinition';
-          }),
-        )
-        .map((n) => n.name)
-        .join(' ')}`;
-      if (check.test(names) && !openToAnyone({ byId: ctx.reader.byId, nodeText: ctx.nodeText }, scopes)) out.add(`${fn.name}()`);
+      const asksOwner = scopes.some((s) => gates(s.body, ctx.nodeText).some((any) => any.some((part) => collect(part, names).length > 0)));
+      if (asksOwner && !openToAnyone({ byId: ctx.reader.byId, nodeText: ctx.nodeText }, scopes)) out.add(`${fn.name}()`);
     }
   return [...out];
 }

@@ -5,7 +5,7 @@ import { walk, type Node } from '../src/ast';
 import { asAddress, connect, word } from '../src/chain';
 import { compileSources } from '../src/compile-core';
 import type { Deployed } from '../src/deployed';
-import { evaluate, evaluateCall } from '../src/evaluate';
+import { evaluate, evaluateCall, selectorOf } from '../src/evaluate';
 import { keccak, keccakWords, selector, words } from '../src/keccak';
 import { layoutOf } from '../src/layout';
 import { auditLive, contractsText, fetchLive } from '../src/live';
@@ -175,12 +175,38 @@ contract Mine is Base, Other {
   });
 });
 
+describe('how a call is addressed', () => {
+  it('is what the compiler says, also for compilers that did not say it yet', () => {
+    const { byId } = read(
+      `pragma solidity ^0.8.20;
+type Share is uint128; enum Phase { Open } interface IThing {} struct Pair { address a; uint96[2] b; IThing c; }
+contract Calls {
+  mapping(address => mapping(Phase => uint256)) public kept; Share[] public shares; uint public plain; Pair[] public pairs;
+  function one(uint a, int8 b, address payable c, IThing d) external {}
+  function two(Pair calldata p, Pair[] calldata q, uint256[2 + 1] calldata r) external {}
+  function three(Share s, Phase p, bytes calldata b, string[] calldata t) external {}
+}`,
+      'Calls',
+    );
+    const known = [...byId.values()].filter((n) => n.functionSelector);
+    expect(known).toHaveLength(7);
+    for (const n of known) {
+      const { functionSelector, ...older } = n;
+      expect([n.name, selectorOf(older as Node, byId)]).toEqual([n.name, `0x${functionSelector}`]);
+    }
+    expect(selectorOf([...byId.values()].find((n) => n.nodeType === 'ContractDefinition')!, byId)).toBeUndefined();
+  });
+});
+
 describe('what an expression is worth on a chain', () => {
   const source = `pragma solidity ^0.8.20;
 interface IRegistry {
   struct Pool { address pool; uint256[2] weights; address[] tokens; }
   function pool(uint256 id) external view returns (Pool memory);
   function pair() external view returns (uint256, address);
+  struct Kept { uint256 weight; address where; }
+  function kept(uint256 id) external view returns (uint256 weight, address where);
+  function batch() external view returns (Kept[] memory);
   function names(address who) external view returns (address);
 }
 library Lib { function twice(uint256 x) internal pure returns (uint256) { return x * 2; } }
@@ -204,6 +230,12 @@ contract Reads {
   function choose(uint256 id) internal view returns (address) { if (id == 0) return token; return FIXED; }
   function named() internal view returns (address out) { out = token; }
   function overridden() internal view virtual returns (address) { return address(0); }
+  bytes32 constant NAMESPACE = keccak256(abi.encode(uint256(keccak256("reads.namespace")) - 1)) & ~bytes32(uint256(0xff));
+  bytes32 constant WRITTEN_OUT = 0x00000000000000000000000000000000000000000000000000000000000abc00;
+  function namespace() private pure returns (Space storage $) { assembly { $.slot := WRITTEN_OUT } }
+  function indirect() internal pure returns (Space storage) { return namespace(); }
+  function fromStorage(Entry storage e) internal view returns (address) { return e.strategy; }
+  function late(bool yes) internal view returns (address out) { if (!yes) { return FIXED; } out = token; }
 
   function constants() external pure returns (address) { return FIXED; }
   function packed() external view returns (address) { return token; }
@@ -225,6 +257,19 @@ contract Reads {
   function byName() external view returns (address) { return named(); }
   function math() external pure returns (uint256) { return ((2 ** 10 - 24) / uint256(5)).twice() % 1000 + uint256(Kind.C); }
   function logic() external view returns (bool) { return !(flag && token == FIXED) || block.timestamp < 5; }
+  function inNamespace() external pure returns (bytes32) { return NAMESPACE; }
+  function behindTwo() external view returns (address) { return indirect().hidden; }
+  function lent() external view returns (address) { return fromStorage(entries[1]); }
+  function pointed() external view returns (address) { Entry storage e = byToken[token]; return e.strategy; }
+  function afterIf() external view returns (address) { return late(flag); }
+  function either() external view returns (address) { return !flag ? FIXED : address(uint160(uint256(uint160(token)) + 1)); }
+  function bits() external view returns (uint256) { return ((7 & small[0]) | 8) - small.length + block.number % 1000; }
+  function compared() external view returns (bool) { return (small[0] <= 5 && small[1] >= 6 && small[0] != small[1]) || small[1] > 9; }
+  function inTuple() external view returns (address) { (address a, address b) = (FIXED, token); return a == b ? a : b; }
+  function kindOf() external pure returns (uint8) { return uint8(Kind.B); }
+  function batched() external view returns (address) { return registry.batch()[1].where; }
+  function fieldOf() external view returns (address) { (, address w) = registry.kept(entries.length); return w; }
+  function divided() external view returns (uint256) { return 5 / (entries.length - 2); }
   function sender() external view returns (address) { return msg.sender; }
   function given(address who) external view returns (address) { return byToken[who].strategy; }
 }
@@ -243,6 +288,7 @@ contract Child is Reads { constructor(IRegistry r) Reads(r) {} function overridd
         3: 3n,
         [String(keccakWords(3n))]: 0x0007_0006_0005n,
         4: (1n << 160n) | BigInt(TOKEN),
+        [String(0xabc00)]: BigInt(at(0x23)),
         [String(spot)]: BigInt(at(0x15)),
         [String(spot + 1n)]: 2n,
         [String(keccakWords(spot + 1n) + 1n)]: BigInt(at(0x16)),
@@ -254,6 +300,9 @@ contract Child is Reads { constructor(IRegistry r) Reads(r) {} function overridd
         // One dynamic struct: where it starts, its address, two weights, where the list starts, the list.
         [selector('pool(uint256)') + words(3n)]: [32, at(0x18), 40, 60, 128, 2, at(0x19), at(0x1a)],
         'pair()': [1, at(0x1b)],
+        // A list of two: where it starts, its length, the entries one after the other.
+        'batch()': [32, 2, 1, at(0x20), 2, at(0x21)],
+        [selector('kept(uint256)') + words(2n)]: [9, at(0x22)],
         [selector('names(address)') + words(BigInt(ME))]: [at(0x1c)],
       },
     },
@@ -288,11 +337,23 @@ contract Child is Reads { constructor(IRegistry r) Reads(r) {} function overridd
     ['dispatched', [0x300n]],
     ['math', [402n]],
     ['logic', [1n]],
+    ['inNamespace', [keccakWords(keccak(new TextEncoder().encode('reads.namespace')) - 1n) & ~0xffn]],
+    ['behindTwo', [0x23n]],
+    ['lent', [0x12n]],
+    ['pointed', [0x13n]],
+    ['afterIf', [0x300n]],
+    ['either', [0x301n]],
+    ['bits', [1008n]],
+    ['compared', [1n]],
+    ['inTuple', [0x300n]],
+    ['kindOf', [1n]],
+    ['batched', [0x21n]],
+    ['fieldOf', [0x22n]],
   ])('%s', async (name, expected) => {
     expect(await worth(name)).toEqual(expected);
   });
 
-  it.each(['outside', 'sender', 'given'])('%s stays open instead of being guessed', async (name) => {
+  it.each(['outside', 'sender', 'given', 'divided'])('%s stays open instead of being guessed', async (name) => {
     expect(await worth(name)).toEqual([]);
   });
 
@@ -424,7 +485,7 @@ describe('a deployed vault', () => {
     const { settings, say } = await check(
       town({ supply: 0n, owner: OWNER, marketFor: OTHER, feed: [1, 5, TIME, TIME - 9 * 86400, 1], proxy: { calls: { 'paused()': [1] } } }),
     );
-    expect(say('FIRST-DEPOSIT')[0]).toMatch(/^risk: There are no shares right now, and the share price follows the raw balance/);
+    expect(say('FIRST-DEPOSIT')[0]).toMatch(/^risk: The vault has no shares right now, and the share price follows the raw balance/);
     expect(say('MARKET')).toEqual([
       'risk: The vault is for USDT and lets 0x0000…1009 take it (asset.approve(market, type(uint256).max)), but that market is for USDC.',
     ]);
@@ -472,6 +533,46 @@ describe('a deployed vault', () => {
     const role = `bytes32 constant UPGRADER = "u"; mapping(bytes32 => mapping(address => bool)) roles; modifier onlyRole(bytes32 r) { require(roles[r][msg.sender]); _; }
   function upgradeTo(address to) external { _authorizeUpgrade(to); } function _authorizeUpgrade(address) internal onlyRole(UPGRADER) {}`;
     expect((await check(town({ vault: VAULT(role) }))).say('UPGRADE')).toEqual(['ok: The code can be replaced by whoever has UPGRADER.']);
+  });
+
+  it('can come from a beacon, be a fixed copy, or belong to nobody', async () => {
+    const BEACON = 0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50n;
+    const beacon = town({ vault: VAULT() });
+    beacon[PROXY].slots = { ...beacon[PROXY].slots, [String(IMPLEMENTATION)]: 0n, [String(BEACON)]: BigInt(OTHER) };
+    beacon[OTHER] = { calls: { 'implementation()': [CODE], 'owner()': [SAFE] } };
+    const fromBeacon = await check(beacon);
+    expect(fromBeacon.deployed.address).toBe(CODE);
+    expect(fromBeacon.say('UPGRADE')).toEqual([
+      'ok: The code comes from a beacon and can be replaced there: 0x0000…1008, a contract that belongs to 0x0000…100b, a multisig: 2 of 3 keys.',
+    ]);
+    const copy = town();
+    copy[PROXY].code = `0x363d3d373d3d3d363d73${CODE.slice(2)}5af43d82803e903d91602b57fd5bf3`;
+    expect((await check(copy)).say('UPGRADE')).toEqual(['ok: It is a fixed copy of 0x0000…1001 (ERC-1167). The code cannot be replaced.']);
+    const nobody = town({ owner: at(0) });
+    expect((await check(nobody)).say('OWNER')).toEqual(['ok: Nobody owns it: owner() is the zero address.']);
+    // A wallet that borrows a contract's code is still one key (EIP-7702).
+    const borrowed = town({ owner: OWNER });
+    borrowed[OWNER] = { code: `0xef0100${SAFE.slice(2)}` };
+    expect((await check(borrowed)).say('OWNER')[0]).toMatch(/^note: The owner is 0x0000…100a, a wallet: one key\./);
+  });
+
+  it('is only called empty when nobody locked shares away', async () => {
+    const locked = town({ supply: 1000n, proxy: { calls: { 'balanceOf(address)': [1000] } } });
+    expect((await check(locked)).say('FIRST-DEPOSIT')).toEqual(['ok: The vault has depositors: the first-deposit attack is not possible in this state.']);
+    const one = await check(town({ supply: 1n }));
+    expect(one.say('FIRST-DEPOSIT')[0]).toMatch(/^risk: The vault has one unit of a share right now/);
+  });
+
+  it('says which contracts could not be read, and stops at a limit', async () => {
+    const broken = await check(town({ converter: 'pragma solidity ^0.8.20; contract Converter { nonsense }' }));
+    expect(broken.contracts.find((c) => c.address === CONV)?.unread).toMatch(/^it does not compile here/);
+    expect(broken.findings.filter((f) => f.rule === '4626-SPOT')).toEqual([]);
+    const { get } = internet(town());
+    const { deployed, chain } = await fetchLive(PROXY, 1, { urls: ['one'], get });
+    const { fetchDeployed, compileDeployed } = await import('../src/deployed');
+    const source = (a: string, on: number, implementation?: string) => fetchDeployed(a, on, get, implementation);
+    const near = await auditLive(deployed, compileDeployed(solc, deployed), { chain: chain!, compiler: async () => solc, source, maxHops: 1 });
+    expect(near.contracts.map((c) => c.name)).toEqual(['Strategy']);
   });
 
   it('still gives its source when the chain does not answer', async () => {
