@@ -89,25 +89,60 @@ The fhEVM rules target the current `@fhevm/solidity` API (v0.13), where decrypti
 
 The dollar amounts are what each mistake cost once; the details are in [the backtest](docs/BACKTEST.md).
 
-`vaultlint rules` prints the list; each finding carries the rule's fix advice (`--format json` or `sarif`).
+`vaultlint rules` prints the list. `vaultlint explain 4626-AUTH` says what a rule means, what it has cost, and shows the code before and after. The tests compile every one of those snippets: the rule reports the first and not the second.
 
 ## Use
 
 ```bash
-npm install -g vaultlint-fhe        # or: npx --package vaultlint-fhe vaultlint …  (from this folder: npm run build && node dist/cli.mjs …)
-vaultlint audit --address 0x317aA10528Ff675eF4C358ea6a5B7B5494325733   # a deployed vault, from its verified source
-vaultlint audit contracts/MyVault.sol                         # text report
-vaultlint audit contracts/*.sol --format html --out report.html     # a page to read and share
-vaultlint audit contracts/*.sol --format sarif --out vaultlint.sarif
-vaultlint audit contracts/*.sol --sarif ci.sarif --html report.html --markdown summary.md   # several reports, one compile
-vaultlint audit src/Vault.sol --include lib --remap forge-std/=lib/forge-std/src/
-vaultlint audit contracts/*.sol --fix                         # apply the suggested fixes, then report what is left
-vaultlint rules
+npm install -g vaultlint-fhe        # or: npx --package vaultlint-fhe vaultlint …
+cd my-vault && vaultlint            # check the Foundry or Hardhat project in this folder
 ```
 
-Formats: `text` (default), `json`, `sarif` (GitHub code scanning, IDEs), `html` (one self-contained file with no external requests; light and dark; works offline and prints cleanly) and `markdown` (a table for job summaries or pull request comments).
+It reads `foundry.toml`, `remappings.txt` and `hardhat.config.*` (as text, nothing in them is run) and finds the contracts, the libraries and the compiler version by itself. Tests, scripts, mocks and libraries are left out, and it says how many. Solidity 0.8 is read with the compiler that comes along; for older code the official build is downloaded once and checked against its published hash.
 
-Exit code 1 if anything at or above `--fail-on` (default `high`) is found, so it can gate CI.
+```bash
+vaultlint audit src/Vault.sol                                 # one file; folders and "src/**/*Vault.sol" work too
+vaultlint audit --address 0x317aA10528Ff675eF4C358ea6a5B7B5494325733   # a deployed vault, from its verified source
+vaultlint audit --format html --out report.html               # a page to read and share
+vaultlint audit --sarif ci.sarif --html report.html --markdown summary.md   # several reports, one compile
+vaultlint audit --fix                                         # apply the suggested fixes, then report what is left
+vaultlint audit --watch                                       # check again whenever a file changes
+vaultlint explain 4626-NAV
+```
+
+Formats: `text` (default), `compact` (one line per finding, for editors and grep), `github` (notes on pull request lines), `json`, `sarif` (GitHub code scanning, IDEs), `html` (one self-contained file with no external requests; light and dark; works offline and prints cleanly) and `markdown` (a table for job summaries or pull request comments).
+
+| Exit code | |
+|---|---|
+| 0 | nothing at or above `--fail-on` (default `high`) |
+| 1 | findings at or above it |
+| 2 | something could not be checked: a missing library, a compiler error, a wrong option |
+
+One file that does not compile does not hide the others: they are checked, and the run still ends with 2.
+
+### In a team's repository
+
+**Start from today.** `vaultlint audit --write-baseline` writes the findings you have now to `vaultlint-baseline.json`. Commit it, and from then on only new findings are reported. An entry names the flagged code and not its line number, so it survives edits elsewhere in the file and comes back when that line changes. Add a `"reason"` to an entry and it is kept.
+
+**Check what changed.** `--changed` checks the files with uncommitted changes, `--changed-since origin/main` everything since the branch left `main`. Both include the files that import a changed one, because a new base contract can open a hole in the vault that inherits it. This shortens the report. It shortens the wait only when the change is in a small group of files (see below), because a file is always checked together with everything connected to it, as in a full run.
+
+**Agree on rules.** `vaultlint.json`, next to `foundry.toml` or at the top of the repository. Every setting is optional:
+
+```json
+{
+  "failOn": "high",
+  "report": "medium",
+  "exclude": ["src/legacy/**"],
+  "rules": { "4626-OFFSET": "off", "ERC20-UNCHECKED": "high" },
+  "overrides": [{ "files": ["src/strategies/**"], "rules": { "4626-SLIPPAGE": "critical" } }]
+}
+```
+
+`files` (what to check instead of what the project says), `libs`, `remappings` and `baseline` (another path) can be set as well. A rule or setting with a typo is an error, not a rule that is silently on.
+
+**Large projects.** Results are kept in `~/.cache/vaultlint` and used again for contracts whose files, libraries, compiler and rules are the same (`--no-cache` turns that off). Centrifuge's protocol repository, 198 files, takes 7 to 12 seconds on a busy laptop the first time and half a second when nothing changed. The unit is a group of files that import each other, so a change in the largest group costs about as much as the first run. Up to two compilers work side by side; that saves about a tenth, and more of them (`--jobs`) saved nothing in our measurements.
+
+**Before a commit.** [examples/pre-commit-config.yaml](examples/pre-commit-config.yaml) is a hook for [pre-commit](https://pre-commit.com); with husky or a plain git hook, run `npx --package vaultlint-fhe vaultlint audit --changed`.
 
 ### Deployed vaults
 
@@ -119,6 +154,42 @@ A comment on the line, or on the one above it, silences one rule there. It has t
 
 ```solidity
 // vaultlint-ignore 4626-NAV: only the vault can hold this token
+```
+
+### In an editor
+
+`vaultlint lsp` is a language server on stdin and stdout: findings while you type, the suggested fixes as quick fixes, and the explanation of a rule on hover. It uses the same settings and baseline. For Neovim 0.11 and later:
+
+```lua
+vim.lsp.config('vaultlint', {
+  cmd = { vim.fn.has('win32') == 1 and 'vaultlint.cmd' or 'vaultlint', 'lsp' },
+  filetypes = { 'solidity' },
+  root_markers = { 'foundry.toml', 'hardhat.config.ts', 'hardhat.config.js' },
+})
+vim.lsp.enable('vaultlint')
+```
+
+Any other editor that can start a language server needs the same command. VS Code cannot without an extension, and there is none yet. This task puts the findings into its Problems panel instead (`.vscode/tasks.json`):
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "vaultlint",
+      "type": "shell",
+      "command": "npx --package vaultlint-fhe vaultlint audit --watch --format compact",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "vaultlint",
+        "severity": "warning",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": { "regexp": "^(.+?):(\\d+): (.+)$", "file": 1, "line": 2, "message": 3 },
+        "background": { "activeOnStart": true, "beginsPattern": "^Checking again", "endsPattern": "^Waiting for changes" }
+      }
+    }
+  ]
+}
 ```
 
 ### Suggested fixes
@@ -162,15 +233,27 @@ permissions:
   contents: read
   security-events: write   # to show findings on pull requests
 steps:
-  - uses: actions/checkout@v4
-  - run: npm ci            # or forge install, so imports resolve
+  - uses: actions/checkout@v7
+    with:
+      submodules: recursive   # or: npm ci, so that imports resolve
   - uses: Keerthivasan-Venkitajalam/vaultlint@v1
     with:
-      files: contracts/*.sol
-      fail-on: high
+      only-changed: true      # on pull requests; everything on other events
 ```
 
-`action.yml` runs the published npm package once and uses every report it writes: SARIF goes to code scanning (findings appear inline on pull requests), a Markdown table goes to the run's summary page, the HTML report is attached to the run as the `vaultlint-report` artifact (`html-report: false` to skip), the text report goes to the log, and the job fails at the chosen severity. The package is [`vaultlint-fhe` on npm](https://www.npmjs.com/package/vaultlint-fhe) (44 kB, one bundled file plus `solc`), published by the release workflow with a provenance statement.
+The whole file: [examples/vaultlint.yml](examples/vaultlint.yml). Without further settings the Action checks every Foundry and Hardhat project in the repository, with its `vaultlint.json` and baseline.
+
+| Input | Default | |
+|---|---|---|
+| `files` | the projects | files, folders or patterns, separated by spaces |
+| `fail-on` | `high` | fail the job at this severity and up |
+| `only-changed` | `false` | on pull requests, only the files that changed and the files that import them |
+| `upload-sarif` | `true` | show findings through code scanning |
+| `annotations` | `auto` | notes on the lines without code scanning; `auto` turns them on when `upload-sarif` is off. GitHub shows ten errors and ten warnings per step |
+| `html-report` | `true` | attach the HTML report to the run as `vaultlint-report` |
+| `include`, `version` | | more library folders, and the version from npm |
+
+`action.yml` runs the published npm package once and uses every report it writes: SARIF for code scanning, a Markdown table for the run's summary page, the HTML report as an artifact and the text report in the log. The package is [`vaultlint-fhe` on npm](https://www.npmjs.com/package/vaultlint-fhe) (72 kB, one bundled file plus `solc`), published by the release workflow with a provenance statement.
 
 ### Property tests for your vault
 
@@ -191,7 +274,7 @@ The generated ERC-4626 suite has invariants (solvency, `totalAssets` backed by h
 
 ## Verified
 
-`npm test` (49 tests):
+`npm test` (109 tests):
 
 - The fixtures compile with solc 0.8.37 against the real `@fhevm/solidity` 0.13 and OpenZeppelin 5 sources.
 - `fixtures/ConfidentialVaultFlawed.sol`, `PlainVaultFlawed`, `AsyncVaultFlawed`, `ConfidentialTokenVaultFlawed` and `VaultCollateralOracleFlawed` contain planted flaws, and `HackedPatterns.sol` has the mistakes behind real losses cut down to their shape; the tool reports exactly those, on the right lines.
@@ -205,7 +288,8 @@ A note on the ERC-4626 suite: the first version of the suite started its fuzz te
 
 To get forge on Windows: download `foundry_v*_win32_amd64.zip` from the [Foundry releases](https://github.com/foundry-rs/foundry/releases), check its `.sha256`, and extract it to `.tools/foundry/`. Then `.tools/foundry/forge.exe test` runs the suites in `forge-test/` (see `foundry.toml`).
 
-- **Packaging:** `npm pack` gives a 44 kB package; installed into an empty folder, `npx --package vaultlint-fhe vaultlint` reports the flawed fixtures (exit 1, valid SARIF 2.1.0) and passes the safe one (exit 0).
+- **Projects:** the project reader, the baseline, `--changed`, `--watch` and the language server are tested on throwaway Foundry and Hardhat projects, in a folder with a space in its name, on Windows as well. A scripted client talks to the language server, applies its quick fixes and closes it. The Action's script runs against a shallow clone of a merge commit, as a runner has it.
+- **Packaging:** `npm pack` gives a 72 kB package; installed into an empty folder, `npx --package vaultlint-fhe vaultlint` reports the flawed fixtures (exit 1, valid SARIF 2.1.0) and passes the safe one (exit 0).
 
 ## Limits
 
@@ -213,6 +297,7 @@ To get forge on Windows: download `foundry_v*_win32_amd64.zip` from the [Foundry
 - The ERC-7540 rules recognise the standard signatures (`requestRedeem(shares, controller, owner)`, claims with a `controller` parameter). The ownership check is recognised as a comparison with `msg.sender`, an `isOperator[account][msg.sender]`-style lookup, or `_spendAllowance(owner, msg.sender, …)`. The ERC-7540 property suite assumes the vault is its own share token and covers asynchronous redemption (one request per controller, request id 0); asynchronous deposits are not yet covered by generated tests.
 - For confidential vaults, the generated property tests read plaintext balances; adapt the balance reads to decrypt through your fhEVM test harness (e.g. forge-fhevm's cleartext mode). Only the plaintext ERC-4626 suites have been run under forge here.
 - `7984-SILENT` recognises deposits pulled with `confidentialTransferFrom(from, address(this), amount)` on any contract-typed callee and checks encrypted state written later in the same function; credits made in a separate callback (`onConfidentialTransferReceived`) are not followed. `4626-ORACLE` only looks at functions or contracts whose names suggest pricing (price, value, collateral, oracle, rate, borrow, liquidate, …), and treats any comparison or `min`/`max` on the rate in the same function as a bound.
+- `--changed` follows imports. A change inside a library's own working copy (a dirty submodule) is not seen, a new submodule commit is.
 - It reads code, not configuration: a wrong address set after deployment, a stolen key or a manipulated market is out of its reach. Vyper contracts are not read at all.
 - No symbolic execution or economic simulation.
 - `npm audit` reports an advisory in `tmp`, which `solc` depends on. vaultlint only calls `solc.compile` and never reaches `tmp`; it goes away when solc updates it.

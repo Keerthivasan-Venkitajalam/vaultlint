@@ -43,3 +43,13 @@ jobs:
           npx vaultlint --version
           npx vaultlint audit "$GITHUB_WORKSPACE/fixtures/ConfidentialVaultSafe.sol" --include "$GITHUB_WORKSPACE/node_modules"
           ! npx vaultlint audit "$GITHUB_WORKSPACE/fixtures/ConfidentialVaultFlawed.sol" --include "$GITHUB_WORKSPACE/node_modules" > /dev/null
+          # Without arguments, in a Foundry project (this repository is one)
+          cd "$GITHUB_WORKSPACE" && "$RUNNER_TEMP/try/node_modules/.bin/vaultlint" audit --fail-on none > /dev/null
+          mv "$GITHUB_WORKSPACE"/vaultlint-*.tgz "$RUNNER_TEMP/vaultlint.tgz"
+      - name: The GitHub Action, with this package
+        uses: ./
+        with:
+          files: fixtures/ConfidentialVaultSafe.sol
+          upload-sarif: false
+          html-report: false
+          version: ${{ runner.temp }}/vaultlint.tgz

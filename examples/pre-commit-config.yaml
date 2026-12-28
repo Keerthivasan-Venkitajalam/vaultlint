@@ -1,0 +1,13 @@
+# .pre-commit-config.yaml, for https://pre-commit.com
+# Checks the contracts a commit touches, and the ones that import them.
+repos:
+  - repo: local
+    hooks:
+      - id: vaultlint
+        name: vaultlint
+        language: node
+        additional_dependencies: ["vaultlint-fhe@1"]
+        entry: vaultlint audit --changed
+        files: (\.sol|foundry\.toml|remappings\.txt|vaultlint\.json)$
+        pass_filenames: false
+        require_serial: true

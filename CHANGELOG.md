@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `vaultlint` without arguments checks the Foundry or Hardhat project it is started in, or every project below it. It reads `foundry.toml`, `remappings.txt` and `hardhat.config.*`, finds libraries the way forge does (also the ones libraries bring along, and `node_modules` of a workspace), picks the compiler version, and leaves out tests, scripts and mocks.
+- Folders and patterns such as `"src/**/*Vault.sol"` work as arguments, in shells that do not expand them too.
+- `vaultlint.json`: rules and severities, per path as well, files to exclude, `failOn` and `report`.
+- A baseline: `--write-baseline` accepts today's findings, and later runs report only new ones.
+- `--changed` and `--changed-since <ref>` check only what differs, and the files that import it.
+- `vaultlint explain <rule>`: what a rule means, what it has cost, and the code before and after.
+- `vaultlint lsp`: a language server with findings, quick fixes and explanations.
+- `--watch`, `--report <severity>`, and the formats `compact` and `github`.
+- Results are kept between runs, so a project in which nothing changed is checked in about half a second (`--no-cache` turns that off). Independent parts of a large project are compiled by two compilers side by side (`--jobs`).
+- GitHub Action: `files` can be left out, `only-changed` for pull requests, and notes on lines without code scanning. An example workflow and a pre-commit example are in `examples/`.
+- SARIF results have fingerprints, so an alert stays the same alert when code above it moves, and rules carry their explanation.
+
+### Changed
+- A file that does not compile no longer stops the others from being checked. The run still ends with exit code 2 and says what is missing and what to run.
+- Text reports show the flagged line, and a summary with files and time goes to stderr.
+- Messages about missing libraries, a compiler that is needed and a network that is down say what to do.
+- The compiler is loaded only when something has to be compiled: `--version` and `rules` no longer wait for it, and neither does a project in which nothing changed.
+
+### Fixed
+- `--fail-on` with a typo let every run pass. It is an error now, like an unknown `--format` or a `--remap` without a target.
+- `vaultlint audit src` stopped with `EISDIR`.
+- `--address` without a connection said only "fetch failed".
+
 ## [1.4.0] - 2026-12-28
 
 ### Added

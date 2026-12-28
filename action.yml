@@ -6,14 +6,20 @@ branding:
 
 inputs:
   files:
-    description: Solidity files to check (space-separated; shell globs allowed).
-    required: true
+    description: What to check (space-separated files, folders or patterns). Left out, the Foundry or Hardhat projects in the repository.
+    default: ''
   include:
-    description: Import search paths (space-separated).
-    default: node_modules lib
+    description: More folders with libraries (space-separated). node_modules, lib, foundry.toml and remappings.txt are read anyway.
+    default: ''
   fail-on:
     description: Fail the job on findings at or above this severity (critical, high, medium, low, none).
     default: high
+  only-changed:
+    description: On pull requests, check only the files that changed and the files that import them.
+    default: 'false'
+  annotations:
+    description: Show findings as notes on the changed lines, without code scanning (true, false, or auto, which means when upload-sarif is off).
+    default: auto
   upload-sarif:
     description: 'Upload results to GitHub code scanning (needs `security-events: write`).'
     default: 'true'
@@ -21,7 +27,7 @@ inputs:
     description: Attach the HTML report (code excerpts, fixes) to the workflow run as an artifact.
     default: 'true'
   version:
-    description: vaultlint version from npm.
+    description: vaultlint version from npm, or a package file (.tgz).
     default: '1'
 
 outputs:
@@ -45,21 +51,11 @@ runs:
         INCLUDE: ${{ inputs.include }}
         FAIL_ON: ${{ inputs.fail-on }}
         VERSION: ${{ inputs.version }}
-      run: |
-        set +e
-        includes=()
-        for p in $INCLUDE; do includes+=(--include "$p"); done
-        # One compile writes every report: text to the log, SARIF, HTML and a Markdown job summary.
-        # shellcheck disable=SC2086  # FILES is intentionally word-split and globbed
-        npx --yes --package "vaultlint-fhe@$VERSION" vaultlint audit $FILES "${includes[@]}" --fail-on "$FAIL_ON" \
-          --sarif vaultlint.sarif --html vaultlint.html --markdown vaultlint.md
-        code=$?
-        [ -f vaultlint.md ] && cat vaultlint.md >> "$GITHUB_STEP_SUMMARY"
-        {
-          echo "sarif=vaultlint.sarif"
-          echo "html=vaultlint.html"
-          echo "code=$code"
-        } >> "$GITHUB_OUTPUT"
+        ONLY_CHANGED: ${{ inputs.only-changed }}
+        ANNOTATIONS: ${{ inputs.annotations }}
+        UPLOAD_SARIF: ${{ inputs.upload-sarif }}
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh"
     - if: always() && inputs.upload-sarif == 'true' && hashFiles('vaultlint.sarif') != ''
       uses: github/codeql-action/upload-sarif@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
       with:
@@ -73,6 +69,4 @@ runs:
         if-no-files-found: ignore
     - if: steps.audit.outputs.code != '0'
       shell: bash
-      run: |
-        echo "::error::vaultlint found issues at or above '${{ inputs.fail-on }}' (exit code ${{ steps.audit.outputs.code }})"
-        exit 1
+      run: exit 1
