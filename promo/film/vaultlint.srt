@@ -40,7 +40,7 @@ meta pool, june 2025: $27 million of shares, for free
 
 11
 00:00:31,250 --> 00:00:35,164
-28 robbed vaults. the cause glows in 15.
+28 robbed vaults. the cause glows in 22.
 
 12
 00:00:35,450 --> 00:00:37,950
@@ -48,7 +48,7 @@ most of them it learned afterwards.
 
 13
 00:00:38,150 --> 00:00:40,450
-13 stay dark.
+6 stay dark.
 
 14
 00:00:40,850 --> 00:00:45,250
@@ -56,11 +56,11 @@ yours is live? paste its address.
 
 15
 00:00:45,450 --> 00:00:47,950
-your browser reads the source.
+your browser reads the code,
 
 16
 00:00:48,050 --> 00:00:53,250
-and prints what it finds.
+checks the settings, and prints what it finds.
 
 17
 00:00:53,850 --> 00:00:57,250
@@ -76,11 +76,11 @@ two are worth a look.
 
 20
 00:01:03,950 --> 00:01:06,050
-it reads code.
+it knows most old mistakes.
 
 21
 00:01:06,250 --> 00:01:09,850
-it can’t see a bad setting or a stolen key.
+a new one can slip past. so can a stolen key.
 
 22
 00:01:10,050 --> 00:01:13,250

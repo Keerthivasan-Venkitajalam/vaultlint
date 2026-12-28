@@ -158,7 +158,7 @@ window.seek = async (frame) => {
   } else if (t < S.honest) {
     paperOn = false;
   } else if (t < S.mark) {
-    // One of the thirteen that stayed dark.
+    // One of the six that stayed dark.
     lay('sheet');
     const [x, y] = spot.singularity;
     paper.aim([x + 0.0134, y], via(t, [[S.honest, 0.243], [S.mark, 0.21]]), [0, -0.24]);
