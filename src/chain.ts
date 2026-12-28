@@ -13,8 +13,6 @@ export interface Chain {
   slot(of: string, slot: bigint, block?: number): Promise<bigint>;
   /** The first bytes of the code at an address: enough to tell a wallet ("0x") from a contract. */
   code(of: string): Promise<string>;
-  /** Every contract that has a part in answering a call, as the chain ran it. Undefined when the endpoint cannot say. */
-  touched(to: string, data: string): Promise<string[] | undefined>;
   /** Everything that was asked and answered so far; can be given back to `connect`. */
   memory: Record<string, string | null>;
 }
@@ -61,7 +59,6 @@ interface Reply {
 }
 
 const hex = (n: number | bigint) => `0x${n.toString(16)}`;
-const NOBODY = '0x0000000000000000000000000000000000000000';
 /** The call itself failed, which is an answer. Everything else that goes wrong is the endpoint's trouble. */
 const REVERTED = /revert|invalid opcode|out of gas|stack (under|over)flow|invalid jump|gas uint64 overflow|undefined instruction|contract call/i;
 const BATCH = 20;
@@ -163,21 +160,6 @@ export async function connect(id: number, { block, urls = ENDPOINTS[id], get = f
       const start = ((await ask('eth_getCode', [of], tag)) ?? '0x').slice(0, 122);
       memory[`eth_getCode ${JSON.stringify([of, tag])}`] = start;
       return start;
-    },
-    touched: async (to, data) => {
-      try {
-        const answer = await ask('eth_createAccessList', [{ from: NOBODY, to, data }], tag);
-        const list = JSON.parse(answer ?? 'null') as { accessList?: Array<{ address: string }>; error?: string } | null;
-        if (!list?.accessList || list.error) return undefined;
-        const found = list.accessList.map((a) => a.address.toLowerCase());
-        // The slots are not used, and there can be hundreds.
-        memory[`eth_createAccessList ${JSON.stringify([{ from: NOBODY, to, data }, tag])}`] = JSON.stringify({
-          accessList: found.map((address) => ({ address })),
-        });
-        return found;
-      } catch {
-        return undefined; // Not every endpoint offers this. It is a help, not a need.
-      }
     },
     memory,
   };

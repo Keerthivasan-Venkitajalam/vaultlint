@@ -3,10 +3,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { bundled } from '../src/compile';
 import { connect } from '../src/chain';
-import { compileDeployed, deployedOptions, fetchDeployed, ownFiles, type Deployed } from '../src/deployed';
-import { audit, type Finding } from '../src/detectors';
-import { follow, type Contract } from '../src/follow';
-import { readSettings, type Reading } from '../src/settings';
+import { compileDeployed, fetchDeployed, type Deployed } from '../src/deployed';
+import type { Finding } from '../src/detectors';
+import type { Contract } from '../src/follow';
+import { auditLive } from '../src/live';
+import type { Reading } from '../src/settings';
 import { solcRelease } from '../src/solc-release';
 import { CACHE, source, type Case } from './engine';
 
@@ -45,9 +46,7 @@ export async function checkOnChain(c: Case): Promise<OnChain> {
   const compiled = compileDeployed(await compiler(d.compiler), d);
   if (compiled.errors.length) throw new Error(compiled.errors[0]);
   const tools = { chain, compiler, source: published };
-  const world = await follow(d, compiled, tools);
-  const findings = audit(world.result, ownFiles(d), { ...deployedOptions(d), links: world.links, self: world.self });
-  const settings = await readSettings(d, compiled, world, findings, tools);
+  const { findings, settings, contracts } = await auditLive(d, compiled, tools);
   writeFileSync(answers, JSON.stringify(chain.memory));
-  return { block: chain.block, findings, readings: settings.readings, contracts: world.contracts.map(({ bases: _, ...rest }) => rest) };
+  return { block: chain.block, findings, readings: settings.readings, contracts: contracts.map(({ bases: _, ...rest }) => rest) };
 }
