@@ -265,7 +265,7 @@ async function auditCommand(args: string[], io: Io): Promise<number> {
   await onChange(
     roots,
     async () => {
-      io.err('\n');
+      io.err('\nChecking again.\n');
       await attempt();
     },
     io.signal,
