@@ -346,8 +346,13 @@ function isSeeded(ctx: VaultCtx): boolean {
 
 // ---------- what anyone can make the vault do ----------
 
+/** One condition for the call to go on: at least one of `any` has to be true (`holds`), or at least one has to be false. */
+interface Condition {
+  any: Node[];
+  holds: boolean;
+}
 /** Conditions that have to hold for the call to go on. A `require(a && b)` gives both; `if (a || b) revert` gives neither a nor b. */
-export function gates(body: Node, nodeText: (n: Node) => string): Node[][] {
+function conditions(body: Node, nodeText: (n: Node) => string): Condition[] {
   const split = (n: Node, op: string): Node[] =>
     n.nodeType === 'TupleExpression' && n.components?.length === 1
       ? split(n.components[0], op)
@@ -362,17 +367,80 @@ export function gates(body: Node, nodeText: (n: Node) => string): Node[][] {
       calls(f.trueBody),
     ),
   );
-  const out: Node[][] = [];
+  const out: Condition[] = [];
   for (const c of calls(body))
     if (/^(require|assert)$/.test(calleeName(c)) && c.arguments?.[0] && !passing.has(c))
-      for (const part of split(c.arguments[0], '&&')) out.push(split(part, '||'));
+      for (const part of split(c.arguments[0], '&&')) out.push({ any: split(part, '||'), holds: true });
   for (const f of collect(body, (n) => n.nodeType === 'IfStatement')) {
     if (calls(f.trueBody).some((c) => passing.has(c))) continue;
-    if (stops(f.trueBody)) for (const part of split(f.condition, '||')) out.push(split(part, '&&'));
+    if (stops(f.trueBody)) for (const part of split(f.condition, '||')) out.push({ any: split(part, '&&'), holds: false });
     // modifier only() { if (msg.sender == owner) _; }
-    else if (collect(f.trueBody, (n) => n.nodeType === 'PlaceholderStatement').length) for (const part of split(f.condition, '&&')) out.push(split(part, '||'));
+    else if (collect(f.trueBody, (n) => n.nodeType === 'PlaceholderStatement').length)
+      for (const part of split(f.condition, '&&')) out.push({ any: split(part, '||'), holds: true });
   }
   return out;
+}
+export const gates = (body: Node, nodeText: (n: Node) => string): Node[][] => conditions(body, nodeText).map((c) => c.any);
+
+/** Names of accounts that a contract trusts, and of lists that ordinary users are on. */
+const TRUSTED = /ward|role|auth|admin|owner|govern|guardian|keeper|operator|manager|strategist|curator|minter|relayer|bridge|canCall/i;
+const MANY = /white|allow|kyc|member|investor|holder|deposit|eligib|user|balance|share|stake|accredit|verified/i;
+const ONLY_SENDER = new RegExp(`^(${SENDER.source})$`);
+
+/**
+ * True when only accounts that the contract chose can call: a fixed address, or a list of trusted ones,
+ * kept as a flag (`isKeeper[msg.sender]`) or as a number (`wards[msg.sender] == 1`). What the caller
+ * writes cannot choose the account, and a whitelist of users does not count: being on it says who
+ * somebody is, not that they may act for someone else.
+ */
+export function trustedOnly(ctx: Reading, scopes: Scope[]): boolean {
+  const written = params(scopes[0].of).map((p) => p.id);
+  const fromCaller = (n: Node) => [...referencedIds(n)].some((id) => written.some((p) => refersTo(scopes, id, p)));
+  const trusts = (s: Scope, n: Node, holds: boolean, depth = 0): boolean => {
+    const sender = (x: Node | undefined) => !!x && ONLY_SENDER.test(resolved(ctx, s, x));
+    /** wards[msg.sender], isKeeper[pool][msg.sender], _roles[ROLE].members[msg.sender] */
+    const listed = (x: Node | undefined): boolean => {
+      if (x?.nodeType !== 'IndexAccess' || fromCaller(x)) return false;
+      const list = ctx.nodeText(x.baseExpression);
+      return (sender(x.indexExpression) && (!MANY.test(list) || /role/i.test(list))) || listed(x.baseExpression);
+    };
+    if (n.nodeType === 'TupleExpression' && n.components?.length === 1) return trusts(s, n.components[0], holds, depth);
+    if (n.nodeType === 'UnaryOperation' && n.operator === '!') return trusts(s, n.subExpression, !holds, depth);
+    if (n.nodeType === 'IndexAccess') return holds && typeOf(n) === 'bool' && listed(n);
+    if (n.nodeType === 'BinaryOperation')
+      return [
+        [n.leftExpression, n.rightExpression],
+        [n.rightExpression, n.leftExpression],
+      ].some(([a, b]: Node[]) => {
+        const same = n.operator === '==' ? holds : n.operator === '!=' ? !holds : undefined;
+        if (sender(a)) return !!same && !sender(b) && !fromCaller(b) && !/tx\.origin|^0$|^address\(0/.test(resolved(ctx, s, b));
+        if (!listed(a)) return false;
+        const value = /^(?:int_const (\d+)|bool)$/.exec(typeOf(b));
+        if (value && !value[1]) return same === (ctx.nodeText(b) === 'true');
+        // On a list is 1, or a constant with a name. "Not zero" is said about balances too, so there the name has to help.
+        if (value?.[1] === '0') return TRUSTED.test(ctx.nodeText(a)) && (n.operator === '>' ? holds && a === n.leftExpression : same === false);
+        return !!same && (!!value || !!ctx.byId.get(b.referencedDeclaration)?.constant);
+      });
+    if (n.nodeType !== 'FunctionCall' || n.kind === 'typeConversion' || fromCaller(n)) return false;
+    // hasRole(KEEPER, msg.sender) is told who asks; isOwner() looks for itself.
+    const name = calleeName(n);
+    if ((n.arguments ?? []).some(sender)) return holds && TRUSTED.test(name) && !/white|allow/i.test(name);
+    const inside = scopes.find((x) => x.from?.call === n);
+    const answers = inside ? collect(inside.body, (x) => x.nodeType === 'Return') : [];
+    return answers.length === 1 && !!answers[0].expression && depth < 4 && trusts(inside!, answers[0].expression, holds, depth + 1);
+  };
+  return scopes.some(
+    (s) =>
+      conditions(s.body, ctx.nodeText).some(({ any, holds }) => any.every((n) => trusts(s, n, holds))) ||
+      // _checkCanCall(msg.sender, msg.data)
+      collect(s.body, (n) => n.nodeType === 'ExpressionStatement' && n.expression?.nodeType === 'FunctionCall').some(
+        ({ expression: c }) =>
+          /^_?(check|enforce|require|only|assert)/i.test(calleeName(c)) &&
+          TRUSTED.test(calleeName(c)) &&
+          !fromCaller(c) &&
+          (c.arguments ?? []).some((x: Node) => ONLY_SENDER.test(resolved(ctx, s, x))),
+      ),
+  );
 }
 
 /**
@@ -380,6 +448,7 @@ export function gates(body: Node, nodeText: (n: Node) => string): Node[][] {
  * whitelist that a flag turns off. `msg.sender == tx.origin` and isContract() keep contracts out, not people.
  */
 export function openToAnyone(ctx: Reading, scopes: Scope[]): boolean {
+  if (trustedOnly(ctx, scopes)) return false;
   const DECIDES = /role|auth|allowed|canCall|operator|keeper|owner|admin|govern|whitelist|permission|manager|strategist/i;
   for (const s of scopes) {
     const sender = (n: Node | undefined) => !!n && SENDER.test(resolved(ctx, s, n));

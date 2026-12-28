@@ -2,8 +2,8 @@ import { collect, isEncrypted, offsetOf, referencedIds, rootDeclaration, text, t
 import { lineOf, type CompileResult, type CompiledSource } from './compile-core';
 import type { Fix } from './fixes';
 import { linksFromSource } from './links';
-import { checkInvertedPrice, checkVault, type Step } from './vaults';
-import { bound, calls, expand, isPublic, params, refersTo, type Links, type Scope } from './scope';
+import { checkInvertedPrice, checkVault, trustedOnly, type Step } from './vaults';
+import { bound, calleeOf, calls, expand, isPublic, params, refersTo, type Links, type Scope } from './scope';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -225,6 +225,7 @@ interface Ctx {
   scopes: Scope[];
   /** Source text of any node, whichever file it is in. */
   nodeText: (n: Node) => string;
+  byId: Map<number, Node>;
 }
 
 /** Operands of an FHE library call, written `FHE.add(a, b)` or, with `using FHE for …`, `a.add(b)`. */
@@ -304,7 +305,18 @@ export function audit(result: CompileResult, targetFiles: string[], options: Aud
       for (const fn of contract.nodes as Node[]) {
         if (fn.nodeType !== 'FunctionDefinition' || !fn.body) continue;
         const scopes = expand(fn, byId, nodeText, bases);
-        const ctx: Ctx = { src, contract, fn, stateVars, fheName, confidential, scopes, nodeText, add: (rule, at, message) => report(rule, at, fn, message) };
+        const ctx: Ctx = {
+          src,
+          contract,
+          fn,
+          stateVars,
+          fheName,
+          confidential,
+          scopes,
+          nodeText,
+          byId,
+          add: (rule, at, message) => report(rule, at, fn, message),
+        };
         checkHandleAuth(ctx);
         checkAllowThis(ctx);
         checkAclGrant(ctx);
@@ -393,11 +405,30 @@ export function audit(result: CompileResult, targetFiles: string[], options: Aud
     .sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.file.localeCompare(b.file) || a.line - b.line);
 }
 
-function checkHandleAuth({ fn, fheName, scopes, add }: Ctx) {
+function checkHandleAuth(ctx: Ctx) {
+  const { fn, fheName, scopes, add } = ctx;
   if (!isPublic(fn)) return;
-  for (const p of params(fn)) {
-    if (!isEncrypted(typeOf(p))) continue;
-    const used = collect(fn.body, (n) => n.nodeType === 'Identifier' && n.referencedDeclaration === p.id).length > 0;
+  const encrypted = params(fn).filter((p) => isEncrypted(typeOf(p)));
+  // A handle that a contract of our own choosing hands over is as good as that contract.
+  if (!encrypted.length || trustedOnly(ctx, scopes)) return;
+  const verified = calls(fn.body)
+    .filter((c) => fheName(c) === 'checkSignatures')
+    .map((c) => operands(c)[0]);
+  /** Naming a handle in an event, or proving what is in it, needs no permission: the proof only exists once it may be known. */
+  const harmless = (parents: Node[]) =>
+    parents.some((n, i) => {
+      if (n.nodeType === 'EmitStatement' || n.nodeType === 'RevertStatement') return true;
+      if (n.nodeType === 'FunctionCall' && fheName(n) === 'isInitialized') return true;
+      if (n.nodeType !== 'FunctionCall' || n.expression?.memberName !== 'unwrap') return false;
+      const into = parents.slice(0, i).findLast((x) => x.nodeType === 'Assignment' || x.nodeType === 'VariableDeclarationStatement');
+      const name = into?.nodeType === 'Assignment' ? rootDeclaration(into.leftHandSide) : into?.declarations?.[0]?.id;
+      return verified.some((v) => v && (parents.slice(0, i).includes(v) || (name !== undefined && referencedIds(v).has(name))));
+    });
+  for (const p of encrypted) {
+    let used = false;
+    walk(fn.body, (n, parents) => {
+      if (n.nodeType === 'Identifier' && n.referencedDeclaration === p.id && !harmless(parents)) used = true;
+    });
     if (!used) continue;
     const checked = scopes.some((s) =>
       calls(s.body).some((c) => {
@@ -411,21 +442,41 @@ function checkHandleAuth({ fn, fheName, scopes, add }: Ctx) {
 }
 
 function checkAllowThis({ src, fn, stateVars, fheName, scopes, nodeText, add }: Ctx) {
+  const toThis = (c: Node) => {
+    const name = fheName(c);
+    return name === 'allowThis' || (name === 'allow' && /^address\(this\)$/.test(nodeText(operands(c)[1] ?? c)));
+  };
   const allowed = new Set<string>();
-  for (const s of scopes) {
-    for (const c of calls(s.body)) {
-      const name = fheName(c);
-      const [value, account] = operands(c);
-      if (name === 'allowThis' && value) allowed.add(bound(s, nodeText(value)));
-      if (name === 'allow' && account && /^address\(this\)$/.test(nodeText(account))) allowed.add(bound(s, nodeText(value)));
+  for (const s of scopes) for (const c of calls(s.body)) if (toThis(c) && operands(c)[0]) allowed.add(bound(s, nodeText(operands(c)[0])));
+  /** Whether the vault can use what is stored. Grants hand the ciphertext on: `x.add(y).allowThis().allow(from)`. */
+  const kept = (e: Node, depth = 0): boolean => {
+    if (allowed.has(text(src.content, e))) return true;
+    if (e.nodeType === 'TupleExpression' && e.components?.length === 1) return kept(e.components[0], depth);
+    if (e.nodeType === 'Conditional') return kept(e.trueExpression, depth) && kept(e.falseExpression, depth);
+    if (e.nodeType === 'FunctionCall') {
+      if (toThis(e)) return true;
+      if (/^(allow|allowTransient|makePubliclyDecryptable)$/.test(fheName(e) ?? '')) return kept(operands(e)[0], depth);
+      // euint64.wrap(0) is no ciphertext, only an empty place.
+      return e.expression?.memberName === 'wrap' && /^type\(e/.test(typeOf(e.expression.expression)) && /^(0|bytes32\(0\))$/.test(nodeText(e.arguments[0]));
     }
-  }
+    if (e.nodeType !== 'Identifier' || depth > 3 || stateVars.has(e.referencedDeclaration)) return false;
+    // A local: every value it is given has to be usable.
+    const given = collect(
+      fn.body,
+      (n) =>
+        (n.nodeType === 'VariableDeclarationStatement' &&
+          n.declarations?.length === 1 &&
+          n.declarations[0]?.id === e.referencedDeclaration &&
+          !!n.initialValue) ||
+        (n.nodeType === 'Assignment' && rootDeclaration(n.leftHandSide) === e.referencedDeclaration),
+    ).map((n) => (n.nodeType === 'Assignment' ? n.rightHandSide : n.initialValue) as Node);
+    return given.length > 0 && given.every((v) => kept(v, depth + 1));
+  };
   for (const a of collect(fn.body, (n) => n.nodeType === 'Assignment')) {
     const root = rootDeclaration(a.leftHandSide);
     if (root === undefined || !stateVars.has(root) || !isEncrypted(typeOf(a.leftHandSide))) continue;
     const lhs = text(src.content, a.leftHandSide);
-    const rhs = text(src.content, a.rightHandSide);
-    if (!allowed.has(lhs) && !allowed.has(rhs)) add('FHE-ALLOW-THIS', a, `"${lhs}" is assigned a new ciphertext without FHE.allowThis(${lhs}).`);
+    if (!allowed.has(lhs) && !kept(a.rightHandSide)) add('FHE-ALLOW-THIS', a, `"${lhs}" is assigned a new ciphertext without FHE.allowThis(${lhs}).`);
   }
 }
 
@@ -516,7 +567,12 @@ function checkArithmetic({ src, fn, stateVars, fheName, add }: Ctx) {
   }
 }
 
-function checkDecryption({ src, fn, stateVars, fheName, scopes, confidential, add }: Ctx) {
+/** Words that go with the results of a decryption, in the name of the function or of what it is given. */
+const RESULTS = /clear|plain|decrypt|reveal|disclos|result|callback|fulfil|finali[sz]e|settle/i;
+
+const isView = (d: Node | undefined) => ['view', 'pure'].includes(d?.stateMutability);
+
+function checkDecryption({ src, fn, stateVars, fheName, scopes, confidential, byId, add }: Ctx) {
   const bytesParams = params(fn).filter((p) => /^bytes( calldata| memory)?$/.test(typeOf(p)));
   const bytesIds = new Set(bytesParams.map((p) => p.id));
   const verifies = calls(fn.body).filter((c) => fheName(c) === 'checkSignatures');
@@ -528,13 +584,21 @@ function checkDecryption({ src, fn, stateVars, fheName, scopes, confidential, ad
       c.arguments[0]?.nodeType === 'Identifier' &&
       bytesIds.has(c.arguments[0].referencedDeclaration),
   );
-  // Any contract may decode bytes; the results of a decryption arrive in one that works with ciphertexts.
-  if (decodes.length && !verifies.length && fn.kind !== 'constructor' && confidential)
-    add('FHE-DECRYPT-UNVERIFIED', decodes[0], `Cleartexts in "${text(src.content, decodes[0].arguments[0])}" are decoded without FHE.checkSignatures.`);
+  // Any contract may decode bytes: settings for a module, or new encrypted inputs, which fromExternal checks.
+  // The results of a decryption say so, or come with the request, the handles or the proof they belong to.
+  const inputs = params(fn).some((p) => /^externalE/.test(typeOf(p)));
+  const results = decodes.filter(
+    (c) =>
+      !/\bexternalE/.test(text(src.content, c.arguments[1] ?? c)) &&
+      (RESULTS.test(`${fn.name} ${c.arguments[0].name}`) ||
+        params(fn).some((p) => /signature|handle|request_?id/i.test(p.name) || (/proof/i.test(p.name) && !inputs))),
+  );
+  if (results.length && !verifies.length && fn.kind !== 'constructor' && confidential)
+    add('FHE-DECRYPT-UNVERIFIED', results[0], `Cleartexts in "${text(src.content, results[0].arguments[0])}" are decoded without FHE.checkSignatures.`);
 
   const paramIds = new Set(params(fn).map((p) => p.id));
   for (const v of verifies) {
-    const handles = v.arguments[0] as Node | undefined;
+    const handles = operands(v)[0];
     if (handles && [...referencedIds(handles)].some((id) => paramIds.has(id)))
       add('FHE-DECRYPT-HANDLES', v, `FHE.checkSignatures verifies "${text(src.content, handles)}", which the caller supplies.`);
   }
@@ -547,7 +611,20 @@ function checkDecryption({ src, fn, stateVars, fheName, scopes, confidential, ad
         collect(s.body, (n) => n.nodeType === 'Assignment' && stateVars.has(rootDeclaration(n.leftHandSide) ?? -1) && typeOf(n.leftHandSide) === 'bool')
           .length > 0,
     );
-    if (!statefulGuard) add('FHE-DECRYPT-REPLAY', verifies[0], 'The verified result is applied without consuming a pending request, so it can be replayed.');
+    // Saying the same thing twice in an event changes nothing.
+    const library = (s: Scope): boolean => !!s.from && (!!fheName(s.from.call) || library(s.from.scope));
+    const matters = scopes
+      .filter((s) => !library(s))
+      .some(
+        (s) =>
+          collect(s.body, (n) => {
+            const to = n.nodeType === 'Assignment' ? rootDeclaration(n.leftHandSide) : undefined;
+            return to !== undefined && (stateVars.has(to) || byId.get(to)?.storageLocation === 'storage');
+          }).length > 0 ||
+          calls(s.body).some((c) => /^(contract |address)/.test(typeOf(calleeOf(c)?.expression)) && !isView(byId.get(calleeOf(c)?.referencedDeclaration))),
+      );
+    if (!statefulGuard && matters)
+      add('FHE-DECRYPT-REPLAY', verifies[0], 'The verified result is applied without consuming a pending request, so it can be replayed.');
   }
 }
 
@@ -628,11 +705,14 @@ const ASYNC_AUTH: Record<string, string> = {
   redeem: 'controller',
 };
 
-function checkAsyncAuth({ fn, scopes, nodeText, add }: Ctx) {
+function checkAsyncAuth(ctx: Ctx) {
+  const { fn, scopes, nodeText, add } = ctx;
   const pname = ASYNC_AUTH[fn.name];
   if (!pname || !isPublic(fn)) return;
   const p = params(fn).find((x) => x.name === pname && typeOf(x) === 'address');
   if (!p) return;
+  // The inner half of a vault, which only the vault itself may call, leaves the question to that vault.
+  if (trustedOnly(ctx, scopes)) return;
   const refersP = (n: Node | undefined) => !!n && [...referencedIds(n)].some((id) => refersTo(scopes, id, p.id));
   const isSender = (n: Node | undefined) => !!n && /\bmsg\.sender\b|_msgSender\(\)/.test(nodeText(n));
   const guarded = scopes.some(
