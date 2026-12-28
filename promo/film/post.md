@@ -1,26 +1,21 @@
 # The post
 
-every vault looks fine in daylight.
+The film tells the story. This says what the film leaves out.
 
-in april a vault lost $399,000 because withdraw() never asked who was calling. the code was public the whole time. two lines, 714 and 715.
+yearn had a usdt vault pointed at the usdc market.
 
-vaultlint reads the solidity behind a vault and lights up the line that drains it. paste any deployed address and it runs in your browser: it fetches the published source, compiles it with the real compiler, checks what the vault is set to, and prints you a banknote. put the lamp on it.
+one wrong address, set the day it was deployed. it sat there for three years. then someone noticed, and $11.6 million left.
 
-the settings matter. yearn's yusdt vault was fine line by line. it was pointed at the wrong market for three years, and $11.6 million left through that.
+an address looks like any other address, so reading the code doesn't help much. vaultlint also asks the chain what a vault is actually set to.
 
-it was held over 28 vaults that were robbed since 2020, cream's $130 million included. the cause glows in 22.
+it's better at recognising than guessing, though. with its rules frozen, it was shown 19 hacks it had never seen and caught 2. every contract is in the repo if you want to check the counting.
 
-the less flattering number: when the rules were frozen and shown 19 hacks they had never seen, they caught 2. the misses turned into new rules, and that's where most of the 22 comes from. both numbers are on the page, with every contract, so you can run it again.
+not deployed yet? run it in your project folder:
+npx --package vaultlint-fhe vaultlint
 
-it also read 22 vaults that nobody has drained, 31,792 lines. nothing serious in 20 of them.
+and the banknote isn't decoration. it's drawn from the contract's address, so every vault gets its own. drop yours in the comments.
 
-a new kind of mistake can slip past it, and so can a stolen key. dark is not the same as safe. it's something to run before an audit, not instead of one.
-
-hold yours up to it:
 https://keerthivasan-venkitajalam.github.io/vaultlint/
-
-code and all 28 cases:
-https://github.com/Keerthivasan-Venkitajalam/vaultlint
 
 voice: elevenlabs.io
 
