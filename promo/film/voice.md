@@ -20,15 +20,15 @@ resupply. nine point six million.
 
 meta pool. twenty-seven million in shares, for free.
 
-twenty-eight robbed vaults. the cause glows in fifteen.
+twenty-eight robbed vaults. the cause glows in twenty-two.
 
 most of them, it learned afterwards.
 
-thirteen stay dark.
+six stay dark.
 
 yours is already live? paste its address.
 
-your browser reads the source, and prints what it finds.
+your browser reads the code, checks the settings, and prints what it finds.
 
 then, twenty-two vaults that nobody has drained.
 
@@ -36,7 +36,9 @@ nothing serious in twenty.
 
 two are worth a look.
 
-it reads code. it can't see a bad setting, or a stolen key.
+it knows most old mistakes.
+
+a new one can slip past. so can a stolen key.
 
 dark is not the same as safe.
 
