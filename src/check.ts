@@ -226,8 +226,8 @@ export async function check(project: Project, targets: string[], options: CheckO
   // Parts are spread over a few compiles, largest first; one compile is quicker than many small ones.
   const todo = parts.filter((p) => !results.has(p)).sort((a, b) => b.closure.length - a.closure.length);
   const size = new Set(todo.flatMap((p) => p.closure)).size;
-  // Each compiler takes about 400 MB, and starting one takes about a second.
-  const useful = Math.min(4, availableParallelism() - 1, Math.floor(freemem() / 700e6), Math.floor(size / 40));
+  // Each compiler takes about 400 MB and compiles shared libraries again. On real projects two saved about a tenth, four nothing.
+  const useful = Math.min(2, availableParallelism() - 1, Math.floor(freemem() / 700e6), Math.floor(size / 40));
   const jobs = options.worker ? Math.max(1, Math.min(options.jobs ?? useful, todo.length)) : 1;
   const bins: Part[][] = [];
   for (const solc of new Set(todo.map((p) => p.solc))) {
