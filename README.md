@@ -37,6 +37,17 @@ vaultlint was run on the exact source of 28 vaults that were robbed between 2020
 
 The first line is how well it guesses about something new. The second is how many of these mistakes it would stop from happening again. The thirteen it misses are mostly spread over several contracts, hidden in a setting, or not in the source at all. Every case, its source, and how the numbers were made: [docs/BACKTEST.md](docs/BACKTEST.md). `npm run backtest` repeats it.
 
+The same contracts, and twelve audits that none of the rules had seen, with three other tools next to it:
+
+| | vaultlint | Slither | Aderyn | Semgrep |
+|---|---|---|---|---|
+| Hacks that vaultlint's rules had never seen | **2 of 19** | 2 of 19 | 0 of 19 | 2 of 19 |
+| All hacks, with the rules as they are today | **15 of 28** | 2 of 28 | 0 of 28 | 2 of 28 |
+| New audit findings, of those a linter could reach | **4 of 23** | 2 of 23 | 1 of 23 | 0 of 23 |
+| False alarms per 1,000 lines | 0.5 | 9.0 | 4.9 | **0.4** |
+
+The second line favours vaultlint, whose rules were written after reading those hacks. The two reentrancy hacks that Slither caught, vaultlint missed. The audits confirmed 136 findings in all, and 113 of them are out of reach of any linter. How it was done, and every verdict: [docs/COMPARISON.md](docs/COMPARISON.md).
+
 [![The film: 84 seconds, a lamp, and 28 robbed vaults.](promo/film/preview.gif)](https://keerthivasan-venkitajalam.github.io/vaultlint/#film)
 
 ## How it works

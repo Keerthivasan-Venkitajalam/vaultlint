@@ -76,10 +76,9 @@ function isVault(source: string): string | undefined {
 /** Where the code is when it is not in the contest's own repository: the project's, at the commit the contest names. */
 async function linked(r: Repo & { org: string }, readme: string): Promise<Array<[string, string]>> {
   const at = (repo: string, commit: string) => `https://raw.githubusercontent.com/${repo.replace(/\.git$/, '')}/${commit}`;
-  const out: Array<[string, string]> = [...readme.matchAll(/^\[([^\]@]+) @ [0-9a-f]{40}\]\(https:\/\/github\.com\/([^/]+\/[^/]+)\/tree\/([0-9a-f]{40})\)/gm)].map((m) => [
-    m[1].trim(),
-    at(m[2], m[3]),
-  ]);
+  const out: Array<[string, string]> = [
+    ...readme.matchAll(/^\[([^\]@]+) @ [0-9a-f]{40}\]\(https:\/\/github\.com\/([^/]+\/[^/]+)\/tree\/([0-9a-f]{40})\)/gm),
+  ].map((m) => [m[1].trim(), at(m[2], m[3])]);
   const modules = (await get(`https://raw.githubusercontent.com/${r.org}/${r.name}/main/.gitmodules`)) ?? '';
   for (const [, path, repo] of modules.matchAll(/path = (\S+)\s+url = https:\/\/github\.com\/(\S+)/g)) {
     if (path.includes('/')) continue; // a library
@@ -109,7 +108,9 @@ for (const r of repos) {
   const scopeText = sherlock ? (/^# Audit scope([\s\S]*)/m.exec(readme)?.[1] ?? '') : ((await get(`${raw}/scope.txt`)) ?? readme);
   const scope = [
     ...new Set(
-      sherlock ? [...scopeText.matchAll(/^- \[[^\]]*\]\(([^)]+\.sol)\)/gm)].map((m) => m[1]) : [...scopeText.matchAll(/(?:^|[\s(`|])(?:\.?\/)?([\w@./-]+\.sol)\b/gm)].map((m) => m[1]),
+      sherlock
+        ? [...scopeText.matchAll(/^- \[[^\]]*\]\(([^)]+\.sol)\)/gm)].map((m) => m[1])
+        : [...scopeText.matchAll(/(?:^|[\s(`|])(?:\.?\/)?([\w@./-]+\.sol)\b/gm)].map((m) => m[1]),
     ),
   ].filter((p) => !/^https?:|\.t\.sol$|(^|\/)(test|tests|mocks?|script|interfaces?)\//i.test(p));
   if (!scope.length) {

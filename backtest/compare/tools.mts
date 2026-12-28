@@ -6,7 +6,7 @@
 //   VL_DECURITY a clone of github.com/Decurity/semgrep-smart-contracts
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { bundled } from '../../src/compile';
 import { compileSources } from '../../src/compile-core';
@@ -56,6 +56,19 @@ interface Prepared {
 export const TOOLS = ['vaultlint', 'slither', 'aderyn', 'semgrep'] as const;
 export type Tool = (typeof TOOLS)[number];
 const ROOT = resolve('build/compare');
+
+/**
+ * Left out of every count. This Semgrep rule looks for statements that do nothing, and with Semgrep 1.190 it takes every
+ * "error Name();" for one. Anyone who used the rules would switch it off after the first run.
+ */
+export const OFF = ['missing-assignment'];
+/** The answer kept for a tool and a target, without the rule above. */
+export function kept(tool: Tool, id: string): (Answer & { lines: number }) | undefined {
+  const file = join(ROOT, tool, `${id}.json`);
+  if (!existsSync(file)) return undefined;
+  const answer = JSON.parse(readFileSync(file, 'utf8'));
+  return { ...answer, alerts: answer.alerts.filter((a: Alert) => !OFF.includes(a.check)) };
+}
 const python = process.env.VL_PYTHON ?? 'python';
 
 /** The official solc for this system, checked against its published hash. */
@@ -66,7 +79,9 @@ async function nativeSolc(version: string): Promise<string> {
   const get = async (path: string) => Buffer.from(await (await fetch(`https://binaries.soliditylang.org/${platform}/${path}`)).arrayBuffer());
   const list = join(dir, 'list.json');
   if (!existsSync(list)) writeFileSync(list, await get('list.json'));
-  const build = (JSON.parse(readFileSync(list, 'utf8')).builds as Array<{ path: string; longVersion: string; sha256: string }>).find((b) => b.longVersion === version);
+  const build = (JSON.parse(readFileSync(list, 'utf8')).builds as Array<{ path: string; longVersion: string; sha256: string }>).find(
+    (b) => b.longVersion === version,
+  );
   if (!build) throw new Error(`no official build of solc ${version} for ${platform}`);
   const file = join(dir, build.path);
   const bytes = existsSync(file) ? readFileSync(file) : await get(build.path);
@@ -105,7 +120,13 @@ export async function prepare(t: Target): Promise<Prepared> {
   const run = spawnSync(solc, ['--standard-json'], { input: JSON.stringify(input), maxBuffer: 1 << 30, encoding: 'utf8' });
   const out = JSON.parse(run.stdout || '{"errors":[{"severity":"error","formattedMessage":"solc gave no answer"}]}');
   const errors = (out.errors ?? []).filter((e: { severity: string }) => e.severity === 'error');
-  if (errors.length) throw new Error(errors.map((e: { formattedMessage: string }) => e.formattedMessage).join('\n').slice(0, 2000));
+  if (errors.length)
+    throw new Error(
+      errors
+        .map((e: { formattedMessage: string }) => e.formattedMessage)
+        .join('\n')
+        .slice(0, 2000),
+    );
   const spans: Span[] = [];
   for (const file of t.own) {
     const bytes = Buffer.from(t.code.sources[file]);
@@ -188,7 +209,8 @@ function slither(_t: Target, p: Prepared): Answer {
   const out = join(p.dir, 'slither.json');
   const run = spawnSync(python, ['-I', resolve('backtest/compare/slither_run.py'), p.dir, out], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 540_000 });
   const ms = Math.round(performance.now() - started);
-  if (run.status !== 0 || !existsSync(out)) return { alerts: [], ms, error: (run.error?.message ?? run.stderr ?? '').trim().slice(-600) || `exit ${run.status}` };
+  if (run.status !== 0 || !existsSync(out))
+    return { alerts: [], ms, error: (run.error?.message ?? run.stderr ?? '').trim().slice(-600) || `exit ${run.status}` };
   const alerts: Alert[] = [];
   for (const r of JSON.parse(readFileSync(out, 'utf8'))) {
     const at = r.elements.map((e: { file: string; line: number }) => ({ file: slash(e.file), line: e.line, ...place(p, slash(e.file), e.line) }));
@@ -204,26 +226,33 @@ function slither(_t: Target, p: Prepared): Answer {
   return { ms, alerts: counted(p, alerts) };
 }
 
-function aderyn(_t: Target, p: Prepared): Answer {
+function aderyn(t: Target, p: Prepared): Answer {
   const { solc, remappings } = JSON.parse(readFileSync(join(p.dir, 'solc-input.json'), 'utf8'));
-  const tops = readdirSync(p.dir, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'out' && d.name !== 'cache');
   // Aderyn reads a project the way Foundry does. A file name without "./" is looked for from the root.
-  const maps = [...remappings, ...tops.map((d) => `${d.name}/=${d.name}/`)];
-  writeFileSync(
-    join(p.dir, 'foundry.toml'),
-    `[profile.default]\nsrc = "."\nlibs = []\nauto_detect_remappings = false\nauto_detect_solc = false\noffline = true\nsolc = ${JSON.stringify(slash(solc))}\nremappings = ${JSON.stringify([...new Set(maps)])}\n`,
-  );
-  const out = join(p.dir, 'aderyn.json');
+  const run = (dir: string, maps: string[]) => {
+    const evm = evmFor(t.code.compiler);
+    writeFileSync(
+      join(dir, 'foundry.toml'),
+      `[profile.default]\nsrc = "."\nlibs = []\nauto_detect_remappings = false\nauto_detect_solc = false\noffline = true\n${evm ? `evm_version = "${evm}"\n` : ''}solc = ${JSON.stringify(slash(solc))}\nremappings = ${JSON.stringify([...new Set(maps)])}\n`,
+    );
+    const out = join(dir, 'aderyn.json');
+    rmSync(out, { force: true });
+    const r = spawnSync(process.env.VL_ADERYN ?? 'aderyn', ['.', '-o', 'aderyn.json', '--skip-update-check', '--skip-cloc'], {
+      cwd: dir,
+      encoding: 'utf8',
+      maxBuffer: 1 << 28,
+      timeout: 300_000,
+    });
+    const said = `${r.stdout}\n${r.stderr}`;
+    return r.status === 0 && existsSync(out)
+      ? { report: JSON.parse(readFileSync(out, 'utf8')), said }
+      : { said: said.slice(said.search(/Compilation Error|Error making|Panic|error/)).trim() || `exit ${r.status}` };
+  };
+  const tops = readdirSync(p.dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !['out', 'cache'].includes(d.name));
   const started = performance.now();
-  const run = spawnSync(process.env.VL_ADERYN ?? 'aderyn', ['.', '-o', 'aderyn.json', '--skip-update-check', '--skip-cloc'], {
-    cwd: p.dir,
-    encoding: 'utf8',
-    maxBuffer: 1 << 28,
-    timeout: 300_000,
-  });
+  const { report, said } = run(p.dir, [...remappings, ...tops.map((d) => `${d.name}/=${d.name}/`)]);
   const ms = Math.round(performance.now() - started);
-  if (run.status !== 0 || !existsSync(out)) return { alerts: [], ms, error: `${run.stderr}\n${run.stdout}`.trim().slice(-600) || run.error?.message || `exit ${run.status}` };
-  const report = JSON.parse(readFileSync(out, 'utf8'));
+  if (!report) return { alerts: [], ms, error: said.slice(0, 600) };
   const alerts: Alert[] = [];
   for (const [key, severity] of [
     ['high_issues', 'high'],
@@ -232,7 +261,14 @@ function aderyn(_t: Target, p: Prepared): Answer {
     for (const issue of report[key]?.issues ?? [])
       for (const i of issue.instances) {
         const file = slash(i.contract_path);
-        alerts.push({ check: issue.detector_name, severity, file, line: i.line_no, ...place(p, file, i.line_no), message: `${issue.title}. ${issue.description}`.slice(0, 700) });
+        alerts.push({
+          check: issue.detector_name,
+          severity,
+          file,
+          line: i.line_no,
+          ...place(p, file, i.line_no),
+          message: `${issue.title}. ${issue.description}`.slice(0, 700),
+        });
       }
   return { ms, alerts: counted(p, alerts) };
 }

@@ -61,7 +61,9 @@ const links = (repo: string, commit: string) => {
         if (!existsSync(`${dir}/.git`)) git('init', '-q');
         git('fetch', '-q', '--depth', '1', '--filter=blob:none', `https://github.com/${repo}`, commit);
         const at = new Map([...git('ls-tree', '-r', commit).matchAll(/^160000 commit ([0-9a-f]{40})\t(.+)$/gm)].map((m) => [m[2], m[1]]));
-        const urls = new Map([...modules.matchAll(/path = (\S+)\s+url = (?:https:\/\/github\.com\/|git@github\.com:)(\S+)/g)].map((m) => [m[1], m[2].replace(/(\.git)?\/?$/, '')]));
+        const urls = new Map(
+          [...modules.matchAll(/path = (\S+)\s+url = (?:https:\/\/github\.com\/|git@github\.com:)(\S+)/g)].map((m) => [m[1], m[2].replace(/(\.git)?\/?$/, '')]),
+        );
         const out = [...at].filter(([path]) => urls.has(path)).map(([path, c]) => ({ path, repo: urls.get(path)!, commit: c }));
         mkdirSync(`${CACHE}/links`, { recursive: true });
         writeFileSync(file, JSON.stringify(out));
@@ -84,7 +86,8 @@ function resolveImport(from: string, to: string, remappings: string[]): string {
   for (const r of remappings) {
     const [, context = '', prefix, target] = /^(?:([^:=]*):)?([^=]+)=(.*)$/.exec(r)!;
     if (!from.startsWith(context) || !to.startsWith(prefix)) continue;
-    if (!best || context.length > best.context.length || (context.length === best.context.length && prefix.length >= best.prefix.length)) best = { context, prefix, target };
+    if (!best || context.length > best.context.length || (context.length === best.context.length && prefix.length >= best.prefix.length))
+      best = { context, prefix, target };
   }
   return best ? best.target + to.slice(best.prefix.length) : to;
 }
@@ -116,13 +119,21 @@ export async function code(c: Contest): Promise<Deployed> {
             return;
           }
           sources[path] = s;
-          for (const [, to] of s.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/^\s*import\s[^;]*?["']([^"']+)["']/gm)) next.push({ path: resolveImport(path, to, c.remappings), from: path });
+          for (const [, to] of s.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/^\s*import\s[^;]*?["']([^"']+)["']/gm))
+            next.push({ path: resolveImport(path, to, c.remappings), from: path });
         }),
       );
     open = next;
   }
   if (missing.length) throw new Error(`${c.id}: not found: ${missing.join('; ').slice(0, 1500)}`);
-  const d: Deployed = { address: `${c.repo}@${c.commit.slice(0, 7)}`, chain: 0, name: `${c.scope[0]}:`, compiler: c.compiler, sources, remappings: c.remappings };
+  const d: Deployed = {
+    address: `${c.repo}@${c.commit.slice(0, 7)}`,
+    chain: 0,
+    name: `${c.scope[0]}:`,
+    compiler: c.compiler,
+    sources,
+    remappings: c.remappings,
+  };
   mkdirSync(`${CACHE}/code`, { recursive: true });
   writeFileSync(file, JSON.stringify(d));
   return d;

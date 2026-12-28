@@ -11,8 +11,15 @@ for (const c of JSON.parse(readFileSync('backtest/contests/contests.json', 'utf8
   if (only.length && !only.includes(c.id)) continue;
   const all = await code(c);
   for (const tool of tools) {
-    const a = await ask(tool, { id: c.id, code: all, own: c.scope }, args.includes('--again')).catch((e) => ({ alerts: [], ms: 0, error: String(e), lines: 0 }));
+    const a = await ask(tool, { id: c.id, code: all, own: c.scope }, args.includes('--again')).catch((e) => ({
+      alerts: [],
+      ms: 0,
+      error: String(e),
+      lines: 0,
+    }));
     const n = (s: string) => a.alerts.filter((x) => x.severity === s).length;
-    console.log(`${c.id.padEnd(34)} ${tool.padEnd(9)} ${String(a.lines).padStart(6)} lines ${String(a.ms).padStart(6)} ms  high ${n('high')}  medium ${n('medium')}  low ${n('low')}  ${(a.error ?? '').replace(/\s+/g, ' ').slice(0, 300)}`);
+    console.log(
+      `${c.id.padEnd(34)} ${tool.padEnd(9)} ${String(a.lines).padStart(6)} lines ${String(a.ms).padStart(6)} ms  high ${n('high')}  medium ${n('medium')}  low ${n('low')}  ${(a.error ?? '').replace(/\s+/g, ' ').slice(0, 300)}`,
+    );
   }
 }

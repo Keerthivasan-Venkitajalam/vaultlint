@@ -25,6 +25,11 @@
   "sbold": { "caught": "no", "near": "low-level-calls and reentrancy-balance in _execute(); neither says that the caller writes the calldata." },
   "tokenvault": { "caught": "no", "near": "Reentrancy in the same functions; the attack bought shares and sold them again, and re-entered nothing." }
  },
+ "aderyn": {
+  "eleven": { "caught": "no", "near": "eth-send-unchecked-address on emergencyBurn(): it is about who receives ether, not about the shares that stay." },
+  "tokenvault": { "caught": "no", "near": "reentrancy-state-change in the same functions; nothing was re-entered." },
+  "llamalend-convex": { "caught": "no", "near": "reentrancy-state-change in report(); nothing was re-entered, the value reported was moved." }
+ },
  "semgrep": {
   "moo-cakectx": { "caught": "yes", "check": "no-slippage-check" },
   "alp": { "caught": "yes", "check": "arbitrary-low-level-call" },
