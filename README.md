@@ -305,7 +305,7 @@ The generated ERC-4626 suite has invariants (solvency, `totalAssets` backed by h
 
 ## Verified
 
-`npm test` (TESTS tests, one of which needs forge):
+`npm test` (182 tests, one of which needs forge):
 
 - The fixtures compile with solc 0.8.37 against the real `@fhevm/solidity` 0.13 and OpenZeppelin 5 sources.
 - `fixtures/ConfidentialVaultFlawed.sol`, `PlainVaultFlawed`, `AsyncVaultFlawed`, `ConfidentialTokenVaultFlawed` and `VaultCollateralOracleFlawed` contain planted flaws, `HackedPatterns.sol` and `HackedAcross.sol` have the mistakes behind real losses cut down to their shape, and `CheckedElsewhere.sol` and `AuditLessons.sol` have what real projects and audit reports showed to be a false alarm, or missing; the tool reports exactly the planted ones, on the right lines.
@@ -321,7 +321,7 @@ A note on the ERC-4626 suite: the first version of the suite started its fuzz te
 To get forge on Windows: download `foundry_v*_win32_amd64.zip` from the [Foundry releases](https://github.com/foundry-rs/foundry/releases), check its `.sha256`, and extract it to `.tools/foundry/`. Then `.tools/foundry/forge.exe test` runs the suites in `forge-test/` (see `foundry.toml`).
 
 - **Projects:** the project reader, the baseline, `--changed`, `--watch` and the language server are tested on throwaway Foundry and Hardhat projects, in a folder with a space in its name, on Windows as well. A scripted client talks to the language server, applies its quick fixes and closes it. The Action's script runs against a shallow clone of a merge commit, as a runner has it.
-- **Packaging:** `npm pack` gives a PACK kB package; installed into an empty folder, `npx --package vaultlint-fhe vaultlint` reports the flawed fixtures (exit 1, valid SARIF 2.1.0) and passes the safe one (exit 0).
+- **Packaging:** `npm pack` gives a 103 kB package; installed into an empty folder, `npx --package vaultlint-fhe vaultlint` reports the flawed fixtures (exit 1, valid SARIF 2.1.0) and passes the safe one (exit 0).
 
 ## Limits
 
