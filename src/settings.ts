@@ -364,7 +364,7 @@ async function who(ctx: Ctx, at: string, asked: Asked, depth = 0): Promise<Who> 
   for (const name of ['getMinDelay', 'delay']) {
     const delay = await ask(ctx, at, name, asked);
     if (delay !== undefined && delay < 10n ** 9n)
-      return { alone: false, says: `${short(at)}, a timelock with a delay of ${delay ? since(Number(delay)) : 'nothing'}` };
+      return { alone: false, says: `${short(at)}, a timelock ${delay ? `with a delay of ${since(Number(delay))}` : 'without a delay'}` };
   }
   if (depth < 2) {
     const next = asAddress(await ask(ctx, at, 'owner', asked));
@@ -409,7 +409,14 @@ function guarded(ctx: Ctx, name: string): string[] {
       if (['view', 'pure'].includes(fn.stateMutability) || /^(transferOwnership|renounceOwnership|acceptOwnership)$/.test(fn.name)) continue;
       const scopes = expand(fn, ctx.reader.byId, ctx.nodeText, ctx.bases);
       const names = `${(fn.modifiers ?? []).map((m: Node) => m.modifierName?.name).join(' ')} ${scopes
-        .flatMap((s) => collect(s.body, (n) => n.nodeType === 'Identifier' && check.test(n.name)))
+        .flatMap((s) =>
+          collect(s.body, (n) => {
+            if (n.nodeType !== 'Identifier' || !check.test(n.name)) return false;
+            // withdraw(shares, receiver, owner): that owner is whoever holds the shares.
+            const d = ctx.reader.byId.get(n.referencedDeclaration);
+            return !!d?.stateVariable || d?.nodeType === 'FunctionDefinition';
+          }),
+        )
         .map((n) => n.name)
         .join(' ')}`;
       if (check.test(names) && !openToAnyone({ byId: ctx.reader.byId, nodeText: ctx.nodeText }, scopes)) out.add(`${fn.name}()`);
@@ -453,8 +460,14 @@ async function upgrade(ctx: Ctx, vault: Deployed): Promise<Reading | undefined> 
     return { id: 'UPGRADE', level: w.alone ? 'note' : 'ok', says: `The code comes from a beacon and can be replaced there: ${w.says}.`, asked };
   }
   // The code decides itself who may replace it (UUPS).
+  const unknown: Reading = {
+    id: 'UPGRADE',
+    level: 'note',
+    says: 'The code can be replaced. Who can do it was not found.',
+    asked: [{ of: ctx.self, what: 'implementation', answer: vault.address }],
+  };
   const own = effective(ctx.bases, 'upgradeToAndCall') ?? effective(ctx.bases, 'upgradeTo');
-  if (!own) return undefined;
+  if (!own) return unknown;
   const check = effective(ctx.bases, '_authorizeUpgrade') ?? own;
   const text = expand(check, ctx.reader.byId, ctx.nodeText, ctx.bases)
     .map((s) => ctx.nodeText(s.of))
@@ -464,9 +477,9 @@ async function upgrade(ctx: Ctx, vault: Deployed): Promise<Reading | undefined> 
     asked.push({ of: ctx.self, what: '_authorizeUpgrade', answer: `asks for ${role[1] ?? role[2]}` });
     return { id: 'UPGRADE', level: 'ok', says: `The code can be replaced by whoever has ${role[1] ?? role[2]}.`, asked };
   }
-  if (!/owner/i.test(text) || !has(ctx, 'owner')) return undefined;
+  if (!/owner/i.test(text) || !has(ctx, 'owner')) return unknown;
   const at = asAddress(await ask(ctx, ctx.self, 'owner', asked));
-  if (!at) return undefined;
+  if (!at) return unknown;
   asked[0].answer = at;
   const w = await who(ctx, at, asked);
   return { id: 'UPGRADE', level: w.alone ? 'note' : 'ok', says: `The code can be replaced by the owner, ${w.says}.`, asked };

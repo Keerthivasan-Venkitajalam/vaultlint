@@ -4,153 +4,175 @@
     "name": "Dinero apxETH",
     "chain": 1,
     "address": "0x9Ba021B0a9b958B5E75cE9f6dff97C7eE52cb3E6",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-pufeth",
     "name": "Puffer pufETH",
     "chain": 1,
     "address": "0xD9A442856C234a39a81a089C06451EBAa4306a72",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-sdai",
     "name": "Sky sDAI",
     "chain": 1,
     "address": "0x83F20F44975D03b1b09e64809B757c47f942BEeA",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-sdola",
     "name": "Inverse sDOLA",
     "chain": 1,
     "address": "0xb45ad160634c528Cc3D2926d9807104FA3157305",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-sfrxeth",
     "name": "Frax sfrxETH",
     "chain": 1,
     "address": "0xac3E018457B222d93114458476f3E3416Abbe38F",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-steakusdc",
     "name": "Morpho Steakhouse USDC",
     "chain": 1,
     "address": "0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-stusr",
     "name": "Resolv stUSR",
     "chain": 1,
     "address": "0x6c8984bc7DBBeDAf4F6b2FD766f16eBB7d10AAb4",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-susde",
     "name": "Ethena sUSDe",
     "chain": 1,
     "address": "0x9D39A5DE30e57443BfF2A8307A4256c8797A3497",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-susds",
     "name": "Sky sUSDS",
     "chain": 1,
     "address": "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-wsteth-mw",
     "name": "Lido wstETH",
     "chain": 1,
     "address": "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-wusdl",
     "name": "Paxos wUSDL",
     "chain": 1,
     "address": "0x7751E2F4b8ae93EF6B79d86419d42FE3295A4559",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-wusdm",
     "name": "Mountain wUSDM",
     "chain": 1,
     "address": "0x57F5E098CaD7A3D1Eed53991D4d66C45C9AF7812",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-yearnv3strategy",
     "name": "Yearn TokenizedStrategy",
     "chain": 1,
     "address": "0xBB51273D6c746910C7C06fe718f30c936170feD0",
-    "from": "known"
+    "from": "known",
+    "block": 26725405
   },
   {
     "id": "live-aladdin-crv",
     "name": "Aladdin aCRV",
     "chain": 1,
     "address": "0x2b95A1Dcc3D405535f9ed33c219ab38E8d7e0884",
-    "from": "erc4626.info"
+    "from": "erc4626.info",
+    "block": 26725405
   },
   {
     "id": "live-morpho-aave",
     "name": "Morpho-Compound supply vault",
     "chain": 1,
     "address": "0xaA768b85eC827cCc36D882c1814bcd27ec4A8593",
-    "from": "erc4626.info"
+    "from": "erc4626.info",
+    "block": 26725405
   },
   {
     "id": "live-morpho-comp",
     "name": "Morpho-Aave supply vault",
     "chain": 1,
     "address": "0x9dc7094530cB1bcf5442c3b9389ee386738A190c",
-    "from": "erc4626.info"
+    "from": "erc4626.info",
+    "block": 26725405
   },
   {
     "id": "live-mstable-2",
     "name": "mStable 3Crv Convex vault",
     "chain": 1,
     "address": "0x87Ed92648fAE3b3930577c92c8A247b127ED8949",
-    "from": "erc4626.info"
+    "from": "erc4626.info",
+    "block": 26725405
   },
   {
     "id": "live-mstable-dai",
     "name": "mStable meta vault",
     "chain": 1,
     "address": "0x9614a4C61E45575b56c7e0251f63DCDe797d93C5",
-    "from": "erc4626.info"
+    "from": "erc4626.info",
+    "block": 26725405
   },
   {
     "id": "live-sommelier",
     "name": "Sommelier Cellar",
     "chain": 1,
     "address": "0x4986fD36b6b16f49b43282Ee2e24C5cF90ed166d",
-    "from": "erc4626.info"
+    "from": "erc4626.info",
+    "block": 26725405
   },
   {
     "id": "live-superform-op",
     "name": "Superform Aave V3 vault",
     "chain": 10,
     "address": "0xe4c2A17f38FEA3Dcb3bb59CEB0aC0267416806e2",
-    "from": "erc4626.info"
+    "from": "erc4626.info",
+    "block": 161410472
   },
   {
     "id": "live-superform-bsc",
     "name": "Superform Venus vault",
     "chain": 56,
     "address": "0x889447dFab0611F714a12306cB66392EC38d2211",
-    "from": "erc4626.info"
+    "from": "erc4626.info",
+    "block": 141892847
   },
   {
     "id": "live-superform-polygon2",
     "name": "Superform Aave V2 vault",
     "chain": 137,
     "address": "0x4A7CfE3ccE6E88479206Fefd7b4dcD738971e723",
-    "from": "erc4626.info"
+    "from": "erc4626.info",
+    "block": 99809463
   }
 ]

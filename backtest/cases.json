@@ -7,15 +7,18 @@
    "lost": "$33.8M",
    "address": "0xd55ada00494d96ce1029c201425249f9dfd216cc",
    "chain": 1,
+   "block": 11129473,
    "cause": "The strategy valued itself with calc_withdraw_one_coin(), asked through a second contract. A flash loan moved the pool.",
    "seen": false,
    "frozen": "missed",
-   "verdict": "missed",
-   "expect": [],
+   "verdict": "caught",
+   "expect": [
+    "4626-SPOT underlyingValueFromYCrv"
+   ],
    "sources": [
     "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2020-10/HarvestFinance_exp.sol"
    ],
-   "note": "vaultlint marks this function, but for the yCRV vault's rate, which is not what was moved. Counted as missed."
+   "note": "The rule now follows the call into the contract that asks the pool. Learned from this case."
   },
   {
    "id": "yearn-ydai",
@@ -24,6 +27,7 @@
    "lost": "$11M",
    "address": "0x9c211BFa6DC329C5E757A223Fb72F5481D676DC1",
    "chain": 1,
+   "block": 11786405,
    "cause": "Deposits went into Curve at a price an attacker had just moved, inside a slippage limit that was too loose.",
    "seen": false,
    "frozen": "missed",
@@ -40,6 +44,7 @@
    "lost": "$3.8M",
    "address": "0xD4BBF439d3EAb5155Ca7c0537E583088fB4CFCe8",
    "chain": 56,
+   "block": 7223029,
    "cause": "Shares were priced from Alpaca's balance in the middle of Alpaca's own call.",
    "seen": false,
    "frozen": "missed",
@@ -58,6 +63,7 @@
    "lost": "$4.5M",
    "address": "0x27DD6E51BF715cFc0e2fe96Af26fC9DED89e4BE8",
    "chain": 56,
+   "block": 8530973,
    "cause": "emergencyBurn() paid out every share and burned none.",
    "seen": false,
    "frozen": "missed",
@@ -77,6 +83,7 @@
    "lost": "$130M",
    "address": "0x338eee1f7b89ce6272f302bdc4b952c13b221f1d",
    "chain": 1,
+   "block": 13499797,
    "cause": "Collateral was priced at the vault's own pricePerShare(), which a donation doubled.",
    "seen": false,
    "frozen": "caught",
@@ -96,6 +103,7 @@
    "lost": "$140K",
    "address": "0xC2562DD7E4CAeE53DF0f9cD7d4dDDAa53bcD3D9b",
    "chain": 56,
+   "block": 22832427,
    "cause": "Anyone could call harvest(), and it swapped with a minimum of zero.",
    "seen": false,
    "frozen": "missed",
@@ -134,11 +142,15 @@
    "lost": "$5.1M",
    "address": "0x80cB73074A6965F60DF59BF8fA3CE398Ffa2702c",
    "chain": 1,
+   "at": "0xbdb515028a6fa6cd1634b5a9651184494abfd336",
+   "block": 16696239,
    "cause": "An upgrade shifted the storage layout, and one variable was read as another.",
    "seen": false,
    "frozen": "missed",
-   "verdict": "missed",
-   "expect": [],
+   "verdict": "caught",
+   "expect": [
+    "setting LAYOUT"
+   ],
    "sources": [
     "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-02/EFVault_exp.sol"
    ]
@@ -150,11 +162,14 @@
    "lost": "$11.6M",
    "address": "0x83f798e925BcD4017Eb265844FDDAbb448f1707D",
    "chain": 1,
+   "block": 17036774,
    "cause": "The vault was pointed at the wrong token when it was deployed, three years earlier.",
    "seen": false,
    "frozen": "missed",
-   "verdict": "missed",
-   "expect": [],
+   "verdict": "caught",
+   "expect": [
+    "setting MARKET"
+   ],
    "sources": [
     "https://www.theblock.co/post/226134/exploit-involving-aave-v1-and-yearn-estimated-to-be-around-10-million-peckshield",
     "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-04/YearnFinance_exp.sol"
@@ -167,6 +182,7 @@
    "lost": "$2M",
    "address": "0x738fe8a918d5e43b705fc5127450e2300f7b08ab",
    "chain": 137,
+   "block": 42054768,
    "cause": "Collateral was priced at vGHST's own exchange rate, which a donation moved.",
    "seen": false,
    "frozen": "missed",
@@ -185,11 +201,15 @@
    "lost": "$286K",
    "address": "0x863e572b215fd67c855d973f870266cf827aea5e",
    "chain": 1,
+   "at": "0x5655c442227371267c165101048e4838a762675d",
+   "block": 17875885,
    "cause": "Ether went out before the shares were counted, and the receiver called back in.",
    "seen": false,
    "frozen": "missed",
-   "verdict": "missed",
-   "expect": [],
+   "verdict": "caught",
+   "expect": [
+    "4626-LATE-BURN withdraw"
+   ],
    "sources": [
     "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-08/EarningFram_exp.sol"
    ],
@@ -202,11 +222,14 @@
    "lost": "$2M",
    "address": "0xb40b6608b2743e691c9b54ddbdee7bf03cd79f1c",
    "chain": 1,
-   "cause": "The value of a share came from Curve prices that a flash loan moved, three contracts away.",
+   "block": 17908949,
+   "cause": "The value of a share came from SushiSwap's getAmountsOut(), which a flash loan moved, several contracts away.",
    "seen": false,
    "frozen": "missed",
-   "verdict": "missed",
-   "expect": [],
+   "verdict": "caught",
+   "expect": [
+    "4626-SPOT assetPrice"
+   ],
    "sources": [
     "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-08/Zunami_exp.sol"
    ]
@@ -218,6 +241,8 @@
    "lost": "$10K",
    "address": "0x1EaBb7B90fac3B4143c551a02B41e741f7457EfA",
    "chain": 56,
+   "at": "0xd188492217f09d18f2b0ece3f8948015981e961a",
+   "block": 36727073,
    "cause": "_swap() was public and ran any order the caller wrote.",
    "seen": false,
    "frozen": "missed",
@@ -236,6 +261,8 @@
    "lost": "52 BNB",
    "address": "0xaFF18b43Dfb44d9b56C2B88e8569b3B0880C2a56",
    "chain": 56,
+   "at": "0x2b9bda587ee04fe51c5431709afbafb295f94bb4",
+   "block": 39684702,
    "cause": "Anyone could call harvest(), and it swapped with a minimum of zero.",
    "seen": false,
    "frozen": "missed",
@@ -301,11 +328,14 @@
    "lost": "$3.2K",
    "address": "0x5b68EfE78D9951a8C347A5Dc807998c40934CD14",
    "chain": 56,
+   "block": 51783614,
    "cause": "Shares bought a moment ago already earned dividends from the same transaction.",
    "seen": false,
    "frozen": "missed",
-   "verdict": "missed",
-   "expect": [],
+   "verdict": "caught",
+   "expect": [
+    "4626-LATE-YIELD distribute"
+   ],
    "sources": [
     "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2025-06/TokenVault_exp.sol"
    ]
@@ -317,6 +347,7 @@
    "lost": "$9.6M",
    "address": "0x6e90c85a495d54c6d7E1f3400FEF1f6e59f86bd6",
    "chain": 1,
+   "block": 22784894,
    "cause": "1e36 divided by an inflated price became zero, and a zero rate passes every solvency check.",
    "expect": [
     "4626-INVERTED _updateExchangeRate"
@@ -337,6 +368,8 @@
    "lost": "$563",
    "address": "0xD377919FA87120584B21279a491F82D5265A139c",
    "chain": 1,
+   "at": "0x75b7db3e11138134fe4744553b5e5e3d6546d289",
+   "block": 22929492,
    "cause": "The strategy's reported value could be moved around its own report.",
    "expect": [],
    "sources": [
@@ -353,6 +386,7 @@
    "lost": "$5.1M",
    "address": "0x06147e073b854521c7b778280e7d7dbafb2d4898",
    "chain": 1,
+   "block": 24273361,
    "cause": "Positions were valued from a Curve pool's balances through a script supplied at run time. A flash loan moved the pool.",
    "seen": false,
    "frozen": "missed",
@@ -370,11 +404,14 @@
    "lost": "$1.3M",
    "address": "0x5f0ad32c00641d1d2bb628ff341e0d4bb4494318",
    "chain": 1,
+   "block": 24942491,
    "cause": "The signature on a swap covered only part of the swap. The rest could be rewritten.",
    "seen": false,
    "frozen": "missed",
-   "verdict": "missed",
-   "expect": [],
+   "verdict": "caught",
+   "expect": [
+    "4626-SIGNED _validateAuthorization"
+   ],
    "sources": [
     "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-04/giddyvaultv3_compound_auth_exp.sol"
    ]
@@ -386,6 +423,7 @@
    "lost": "$413K",
    "address": "0x73B8c192bFc323C3eA224c88219d55DfC319E89f",
    "chain": 8453,
+   "block": 45183966,
    "cause": "The oracle was set up with a pool fee that has no pools, so most of the vault was worth nothing. That is configuration, not code.",
    "expect": [],
    "sources": [
@@ -421,6 +459,8 @@
    "lost": "13.5 WETH",
    "address": "0xD08579102fc28355C5839019b730Ce58F84E6a4d",
    "chain": 8453,
+   "at": "0x72dbaa8a09d71d09c6de0de439968e1e7c122020",
+   "block": 47958574,
    "cause": "totalAssets() counted WETH anyone could send in, at a quoted price.",
    "expect": [
     "4626-NAV totalAssets"
@@ -439,6 +479,7 @@
    "lost": "$204K",
    "address": "0x4c2c9df4559d80e0a7aa3c7f281704a7992f4ce2",
    "chain": 1,
+   "block": 25434061,
    "cause": "The price feed multiplied the stock price by the wrapper's own convertToAssets(), which a donation moved.",
    "seen": false,
    "frozen": "caught",
@@ -457,6 +498,7 @@
    "lost": "$6.02M",
    "address": "0xfD899321B1FD8d75e255119766D9097C98568519",
    "chain": 1,
+   "block": 25469763,
    "cause": "The strategy's value came from vault shares anyone could donate. A retired strategy left active made it profitable.",
    "expect": [
     "4626-NAV totalAssets"
@@ -475,6 +517,7 @@
    "lost": "13.2 ETH",
    "address": "0x54e8371C1EC43e58fB53D4ef4eD463C17Ba8a6bE",
    "chain": 1,
+   "block": 26131886,
    "cause": "Anyone could trigger a fee calculation that rounded the backing of every share up. Two sets were hit.",
    "seen": false,
    "frozen": "missed",
@@ -492,6 +535,7 @@
    "lost": "$3.43M",
    "address": "0x50Bd66D59911F5e086Ec87aE43C811e0D059DD11",
    "chain": 1,
+   "block": 26441928,
    "cause": "Anyone could call swap() and write the order it ran. That lifted the share price, and afterwards took back the money that had lifted it.",
    "expect": [
     "4626-NAV _getCollBalanceSP",

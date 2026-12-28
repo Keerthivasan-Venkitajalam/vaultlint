@@ -347,7 +347,7 @@ function isSeeded(ctx: VaultCtx): boolean {
 // ---------- what anyone can make the vault do ----------
 
 /** Conditions that have to hold for the call to go on. A `require(a && b)` gives both; `if (a || b) revert` gives neither a nor b. */
-function gates(body: Node): Node[][] {
+function gates(body: Node, nodeText: (n: Node) => string): Node[][] {
   const split = (n: Node, op: string): Node[] =>
     n.nodeType === 'TupleExpression' && n.components?.length === 1
       ? split(n.components[0], op)
@@ -356,10 +356,18 @@ function gates(body: Node): Node[][] {
         : [n];
   const stops = (n: Node | undefined) =>
     !!n && collect(n, (x) => x.nodeType === 'RevertStatement' || (x.nodeType === 'FunctionCall' && /^(revert|require)$/.test(calleeName(x)))).length > 0;
+  // "Only the whitelist, until block N" ends by itself.
+  const passing = new Set(
+    collect(body, (n) => n.nodeType === 'IfStatement' && /^block\.(number|timestamp) *<=? *[\w.]+$/.test(nodeText(n.condition))).flatMap((f) =>
+      calls(f.trueBody),
+    ),
+  );
   const out: Node[][] = [];
   for (const c of calls(body))
-    if (/^(require|assert)$/.test(calleeName(c)) && c.arguments?.[0]) for (const part of split(c.arguments[0], '&&')) out.push(split(part, '||'));
+    if (/^(require|assert)$/.test(calleeName(c)) && c.arguments?.[0] && !passing.has(c))
+      for (const part of split(c.arguments[0], '&&')) out.push(split(part, '||'));
   for (const f of collect(body, (n) => n.nodeType === 'IfStatement')) {
+    if (calls(f.trueBody).some((c) => passing.has(c))) continue;
     if (stops(f.trueBody)) for (const part of split(f.condition, '||')) out.push(split(part, '&&'));
     // modifier only() { if (msg.sender == owner) _; }
     else if (collect(f.trueBody, (n) => n.nodeType === 'PlaceholderStatement').length) for (const part of split(f.condition, '&&')) out.push(split(part, '||'));
@@ -388,7 +396,7 @@ export function openToAnyone(ctx: Reading, scopes: Scope[]): boolean {
         (DECIDES.test(calleeName(n)) && (n.arguments ?? []).some(sender)) || (!n.arguments?.length && !!target?.body && SENDER.test(ctx.nodeText(target.body)))
       );
     };
-    if (gates(s.body).some((any) => any.every(asks))) return false;
+    if (gates(s.body, ctx.nodeText).some((any) => any.every(asks))) return false;
     for (const st of collect(s.body, (n) => n.nodeType === 'ExpressionStatement' && n.expression?.nodeType === 'FunctionCall')) {
       const c = st.expression as Node;
       if (/check|enforce|require|only|assert/i.test(calleeName(c)) && DECIDES.test(calleeName(c)) && (c.arguments ?? []).some(sender)) return false;

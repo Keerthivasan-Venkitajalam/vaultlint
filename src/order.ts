@@ -41,7 +41,7 @@ export function lateBurn(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
       const outward = callee?.nodeType === 'MemberAccess' && /^contract /.test(typeOf(callee.expression));
       const target = ctx.byId.get(callee?.referencedDeclaration);
       const hands = outward && ether && !['view', 'pure'].includes(target?.stateMutability) && (c.arguments ?? []).some((a: Node) => theirs(s, a));
-      if (hands || (sendsEther(c) && !/^(0|1)$/.test(ctx.nodeText(c)))) paid.push(moment(s, c));
+      if (hands || sendsEther(c)) paid.push(moment(s, c));
     }
   if (!paid.length) return;
   for (const s of scopes) {
