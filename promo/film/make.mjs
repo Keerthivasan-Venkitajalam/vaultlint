@@ -10,7 +10,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { END, FPS, film, SAYS } from './beats.mjs';
@@ -153,27 +153,35 @@ function cut() {
 }
 
 /** Puts a reading on the film, sentence by sentence. The sound steps back while somebody speaks. */
-async function speak(other) {
+async function speak() {
   const { CUES, FILE } = await import('./cues.mjs');
-  const file = other ?? join(here, 'voice', FILE);
-  const loud = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'loudnorm=print_format=json', '-f', 'null', '-'], {
-    encoding: 'utf8',
-  }).stderr;
-  const gain = -15.5 - Number(loud.match(/"input_i" : "([-\d.]+)"/)[1]);
+  const files = [...new Set(CUES.map((c) => c.file ?? FILE))];
+  // Read on different days, so not equally loud.
+  const gains = files.map((f) => {
+    const loud = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', join(here, 'voice', f), '-af', 'loudnorm=print_format=json', '-f', 'null', '-'], {
+      encoding: 'utf8',
+    }).stderr;
+    return -15.5 - Number(loud.match(/"input_i" : "([-\d.]+)"/)[1]);
+  });
   CUES.forEach((c, i) => {
     const next = CUES[i + 1];
     if (next && c.at + c.to - c.from > next.at) throw new Error(`"${c.says}" runs into the next sentence`);
   });
-  const all = (tag) => CUES.map((_, i) => `[${tag}${i}]`).join('');
+  const all = (tag, of = CUES.map((_, i) => i)) => of.map((i) => `[${tag}${i}]`).join('');
+  const takes = files.map((f, k) => {
+    const mine = CUES.flatMap((c, i) => ((c.file ?? FILE) === f ? [i] : []));
+    return `[${k + 2}:a]aresample=48000,highpass=f=70,volume=${gains[k].toFixed(2)}dB,aformat=channel_layouts=stereo,asplit=${mine.length}${all('v', mine)}`;
+  });
   const parts = CUES.map((c, i) => {
     const from = Math.max(0, c.from - 0.05);
     const long = c.to + 0.1 - from;
     return `[v${i}]atrim=${from}:${from + long},asetpts=PTS-STARTPTS,afade=t=in:d=0.025,afade=t=out:st=${(long - 0.07).toFixed(3)}:d=0.07,adelay=${Math.round(c.at * 1000)}:all=1[p${i}]`;
   });
   const mix =
-    `[1:a]aresample=48000,highpass=f=70,volume=${gain.toFixed(2)}dB,aformat=channel_layouts=stereo,asplit=${CUES.length}${all('v')};${parts.join(';')};${all('p')}amix=inputs=${CUES.length}:normalize=0:duration=longest,apad=whole_dur=${END},alimiter=limit=0.8:level=0,asplit[voice][key];` +
-    `[2:a][key]sidechaincompress=threshold=0.02:ratio=3:attack=80:release=600[under];[voice][under]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.84:level=0[a]`;
-  both('vaultlint.mp4', ['-i', file, '-i', sound, '-filter_complex', mix, '-map', '0:v', '-map', '[a]', '-metadata', 'title=vaultlint (voice: elevenlabs.io)']);
+    `${takes.join(';')};${parts.join(';')};${all('p')}amix=inputs=${CUES.length}:normalize=0:duration=longest,apad=whole_dur=${END},alimiter=limit=0.8:level=0,asplit[voice][key];` +
+    `[1:a][key]sidechaincompress=threshold=0.02:ratio=3:attack=80:release=600[under];[voice][under]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.84:level=0[a]`;
+  const read = files.flatMap((f) => ['-i', join(here, 'voice', f)]);
+  both('vaultlint.mp4', ['-i', sound, ...read, '-filter_complex', mix, '-map', '0:v', '-map', '[a]', '-metadata', 'title=vaultlint (voice: elevenlabs.io)']);
 }
 
 if (what === 'look') {
@@ -185,7 +193,7 @@ if (what === 'look') {
   );
 } else if (what === 'card') await card();
 else if (what === 'thumbnail') await thumbnail();
-else if (what === 'voice') await speak(rest[0] && resolve(rest[0]));
+else if (what === 'voice') await speak();
 else {
   if (what !== 'cut') {
     const [a = 0, b = END] = what === 'again' ? rest.map(Number) : [];
