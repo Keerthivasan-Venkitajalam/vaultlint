@@ -22,6 +22,7 @@
   <a class="mark" href="#top" aria-label="vaultlint"><canvas id="seal" width="96" height="96" aria-hidden="true"></canvas>vaultlint</a>
   <nav aria-label="sections">
     <a href="#check">check a vault</a>
+    <a href="#film">the film</a>
     <a href="#robbed">the robbed ones</a>
     <a href="#rules">what it looks for</a>
     <a href="playground/">playground</a>
@@ -38,7 +39,18 @@
   </div>
   <div class="under">
     <p class="lede">vaultlint reads the solidity behind a vault and lights up the line that drains it. this one is real. it lost $399,000 in april, and the two lines that did it are printed right there.</p>
-    <p class="go"><a class="press" href="#check">hold yours up to it</a><a class="quiet" href="#use">or run it on your own code</a></p>
+    <p class="go"><a class="press" href="#check">hold yours up to it</a><a class="quiet" href="#use">or run it on your own code</a><a class="quiet" href="#film">or just watch the film</a></p>
+  </div>
+</section>
+
+<section class="film" id="film">
+  <div>
+    <h2>the short version.</h2>
+    <p class="lede">84 seconds, a lamp, and 28 robbed vaults. best with sound.</p>
+  </div>
+  <div class="reel" id="reel">
+    <video id="video" controls playsinline preload="none" width="1080" height="1350" poster="film.jpg" src="film.mp4" aria-label="the film about vaultlint, 84 seconds, with sound"><track kind="captions" src="film.vtt" srclang="en" label="english"></video>
+    <button class="press" type="button" id="play" hidden>play with sound</button>
   </div>
 </section>
 
@@ -91,11 +103,6 @@
   <h2>twenty-nine things that glow.</h2>
   <div id="groups"></div>
 </div></section>
-
-<section class="film" id="film">
-  <h2>the short version.</h2>
-  <video id="video" controls playsinline preload="none" poster="film.jpg" src="film.mp4"><track kind="captions" src="film.vtt" srclang="en" label="english"></video>
-</section>
 
 <section class="use" id="use">
   <h2>keep a lamp by the door.</h2>

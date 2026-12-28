@@ -25,6 +25,10 @@ Reads the Solidity behind a vault and lights up the line that drains it: ERC-462
 
 Defensive static analysis for **confidential (Zama fhEVM) vaults**, **ERC-4626 vaults** and **ERC-7540 asynchronous vaults**, plus a generator for Foundry property tests. Point it at your own contracts before deployment or in CI; it reports the vault-specific mistakes that general tools such as Slither don't model.
 
+https://github.com/user-attachments/assets/c1af7717-acd8-400f-a57c-894f1f211380
+
+<p align="center"><sub>84 seconds, a lamp, and 28 robbed vaults. Best with sound. Also <a href="https://keerthivasan-venkitajalam.github.io/vaultlint/#film">on the website</a>, with captions.</sub></p>
+
 ## Backtest
 
 vaultlint was run on the exact source of 28 vaults that were robbed between 2020 and 2026, and on 22 that were not.
@@ -48,7 +52,6 @@ The same contracts, and twelve audits that none of the rules had seen, with thre
 
 The second line favours vaultlint, whose rules were written after reading those hacks. The two reentrancy hacks that Slither caught, vaultlint missed; one of them it catches now. From the source alone, 1.5.0 catches 19 of the 28, and the audits cannot be used again: some of its new rules come from them. The audits confirmed 136 findings in all, and 113 of them are out of reach of any linter. How it was done, and every verdict: [docs/COMPARISON.md](docs/COMPARISON.md).
 
-[![The film: 84 seconds, a lamp, and 28 robbed vaults.](promo/film/preview.gif)](https://keerthivasan-venkitajalam.github.io/vaultlint/#film)
 
 ## How it works
 

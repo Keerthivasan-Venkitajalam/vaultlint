@@ -417,6 +417,37 @@ function hear(a) {
   list(a.findings);
 }
 
+// The film runs silently while it is in view. The button starts it from the beginning, with sound.
+{
+  const film = $('video');
+  const play = $('play');
+  let heard = false;
+  film.controls = false;
+  play.hidden = false;
+  const start = () => {
+    heard = true;
+    play.hidden = true;
+    film.loop = false;
+    film.muted = false;
+    film.controls = true;
+    film.currentTime = 0;
+    film.play();
+    film.focus();
+  };
+  play.addEventListener('click', start);
+  film.addEventListener('click', () => heard || start());
+  if (!still && !navigator.connection?.saveData) {
+    film.muted = true;
+    film.loop = true;
+    const watch = ([e]) => {
+      if (heard) return;
+      if (e.isIntersecting) film.play().catch(() => {});
+      else film.pause();
+    };
+    new IntersectionObserver(watch, { threshold: 0.4 }).observe(film);
+  }
+}
+
 const chosen = { address: '', chain: 1 };
 function check(address, chain) {
   Object.assign(chosen, { address: address.trim(), chain: Number(chain) });
