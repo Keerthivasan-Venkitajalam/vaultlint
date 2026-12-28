@@ -7,7 +7,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { bundled } from '../../src/compile';
 import { compileSources } from '../../src/compile-core';
@@ -62,7 +61,7 @@ const python = process.env.VL_PYTHON ?? 'python';
 /** The official solc for this system, checked against its published hash. */
 async function nativeSolc(version: string): Promise<string> {
   const platform = { win32: 'windows-amd64', linux: 'linux-amd64', darwin: 'macosx-amd64' }[process.platform as 'win32'];
-  const dir = join(homedir(), '.cache', 'vaultlint-compare');
+  const dir = join(ROOT, 'solc');
   mkdirSync(dir, { recursive: true });
   const get = async (path: string) => Buffer.from(await (await fetch(`https://binaries.soliditylang.org/${platform}/${path}`)).arrayBuffer());
   const list = join(dir, 'list.json');
@@ -273,6 +272,8 @@ export async function ask(tool: Tool, t: Target, again = false): Promise<Answer 
   if (!again && existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
   const p = await prepare(t);
   const answer = { lines: p.lines, ...(await { vaultlint, slither, aderyn, semgrep }[tool](t, p)) };
+  // A tool that said nothing because something went wrong is asked again next time.
+  if (answer.error && !answer.alerts.length) return answer;
   mkdirSync(join(ROOT, tool), { recursive: true });
   writeFileSync(file, JSON.stringify(answer, null, 1));
   return answer;
