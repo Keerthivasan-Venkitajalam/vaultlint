@@ -46,6 +46,12 @@ export const atLeast = (threshold: Severity | 'none', severity: Severity) =>
 /** Files that decide how a project is read. A change in one can change every result. */
 export const SETTINGS = new RegExp(`(^|[\\\\/])(foundry\\.toml|remappings\\.txt|hardhat\\.config\\.\\w+|${CONFIG.replace('.', '\\.')})$`);
 
+/** With another version of a package, the code behind the same import is different. git does not see node_modules. */
+const LOCKED = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|soldeer\.lock)$/;
+
+/** Whether a change in `file` (relative to the project) can change every result: not when it belongs to the project next door. */
+const decidesAll = (file: string) => (SETTINGS.test(file) || LOCKED.test(file)) && !/^(\.\.\/)+[^/]+\//.test(file);
+
 /** Runs the checks over `targets` and prepares what is to be said about them. */
 export async function auditFiles(targets: Target[], options: RunOptions): Promise<Outcome> {
   const started = performance.now();
@@ -63,7 +69,7 @@ export async function auditFiles(targets: Target[], options: RunOptions): Promis
       store: options.store,
       build: options.build,
       // When the settings change, everything may.
-      changed: changed?.some((f) => SETTINGS.test(f)) ? undefined : changed,
+      changed: changed?.some(decidesAll) ? undefined : changed,
       jobs: options.jobs,
       worker: options.worker,
     });

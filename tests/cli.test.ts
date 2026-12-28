@@ -369,6 +369,34 @@ describe('--changed', () => {
     expect(unknown).toMatchObject({ code: 2, err: expect.stringContaining('git fetch --depth=1 origin main') });
   });
 
+  it('sees the packages next to a project, a new version of a library, and nothing of the neighbours', async () => {
+    const repo = project({
+      'shared/IToken.sol': token,
+      'a/foundry.toml': '[profile.default]\nremappings = ["shared/=../shared/"]\n',
+      'a/src/Vault.sol': vault('Vault', { imports: 'import {IToken} from "shared/IToken.sol";' }),
+      'a/lib/dep/D.sol': 'pragma solidity ^0.8.20;\ncontract D {}\n',
+      'a/src/Uses.sol': vault('Uses', { imports: 'import {IToken} from "shared/IToken.sol"; import "dep/D.sol";' }),
+      'b/foundry.toml': '',
+      'package-lock.json': '{}',
+    });
+    const a = join(repo, 'a');
+    git(repo, 'init', '-q');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-qm', 'one');
+    const changed = async (path: string) => {
+      appendFileSync(join(repo, path), '\n');
+      const { findings, code } = await json(a, '--changed');
+      expect(code).toBe(0);
+      git(repo, 'checkout', '-q', '.');
+      return at(findings);
+    };
+    const both = ['src/Uses.sol:15', 'src/Vault.sol:15'];
+    expect(await changed('shared/IToken.sol')).toEqual(both);
+    expect(await changed('a/lib/dep/D.sol')).toEqual(['src/Uses.sol:15']);
+    expect(await changed('package-lock.json')).toEqual(both);
+    expect(await changed('b/foundry.toml')).toEqual([]);
+  });
+
   it('needs a git repository', async () => {
     vi.stubEnv('GIT_CEILING_DIRECTORIES', '/');
     const root = foundry();
@@ -518,5 +546,24 @@ describe('large projects', () => {
     const [r] = await runJob({ groups: [['a.sol']], units: { 'a.sol': 'contract A {}' }, remappings: ['broken'] });
     expect(r.findings).toEqual([]);
     expect(r.errors.join()).toContain('remapping');
+  });
+});
+
+describe('the README', () => {
+  const blocks = [...readFileSync('README.md', 'utf8').matchAll(/^```json\r?\n([\s\S]*?)^```/gm)].map((m) => m[1]);
+
+  it('shows settings that are valid, and a VS Code task that reads the output', async () => {
+    const [config, tasks] = blocks;
+    expect(Object.keys(parseConfig(config, 'vaultlint.json').rules)).toEqual(['4626-OFFSET', 'ERC20-UNCHECKED']);
+    const [task] = JSON.parse(tasks).tasks;
+    const matcher = task.problemMatcher;
+    const args = task.command.split(' vaultlint ')[1].split(' ');
+    const stop = new AbortController();
+    stop.abort();
+    const { out, err } = await vaultlint(foundry(), args, { signal: stop.signal });
+    const found = new RegExp(matcher.pattern.regexp).exec(out.trim())!;
+    expect([found[matcher.pattern.file], found[matcher.pattern.line]]).toEqual(['src/Vault.sol', '15']);
+    expect(found[matcher.pattern.message]).toContain('medium: ERC20-UNCHECKED');
+    expect(err).toMatch(new RegExp(matcher.background.endsPattern, 'm'));
   });
 });
