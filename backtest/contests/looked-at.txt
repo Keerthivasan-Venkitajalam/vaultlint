@@ -1,0 +1,199 @@
+2026-07-tare: no public report with findings
+2026-04-monetrix: PICKED, src/tokens/sUSDM.sol:sUSDM
+2026-04-k2: no Solidity in scope
+2026-03-chainlink: no public report with findings
+2026-03-intuition: no vault in 5 files
+2026-02-jupiter-lend: no Solidity in scope
+2026-02-injective: no public report with findings
+2026-01-olas: no vault in 41 files (1 could not be read)
+2026-01-fluid-dex-v2: no public report with findings
+2025-12-panoptic: no public report with findings
+2025-12-rujira: no public report with findings
+2025-11-sukukfi: PICKED, src/ERC7575VaultUpgradeable.sol:ERC7575VaultUpgradeable
+2025-11-merkl: no vault in 2 files
+2025-11-ekubo: no vault in 81 files
+2025-11-brix-money: PICKED, src/token/wiTRY/StakediTry.sol:StakediTry
+2025-11-sequence: no public report with findings
+2025-11-swafe: no Solidity in scope
+2025-11-megapot: no vault in 11 files
+2025-11-garden: no vault in 6 files
+2025-10-covenant: no public report with findings
+2025-10-reflector: no public report with findings
+2025-10-sequence: no vault in 35 files
+2025-10-hybra-finance: no vault in 14 files
+2025-09-succinct: no Solidity in scope
+2025-09-monad: no Solidity in scope
+2025-08-gte-perps: no public report with findings
+2025-08-morpheus: no vault in 6 files
+2025-08-flare: no public report with findings
+2025-08-solana-foundation: no public report with findings
+2025-07-oku-trade-order-types: no vault in 5 files
+2025-07-allbridge-core-yield: no vault in 5 files
+2025-07-gte-clob: no public report with findings
+2025-07-malda: no vault in 26 files
+2025-07-mellow-flexible-vaults: no vault in 38 files
+2025-07-lido-finance: no public report with findings
+2025-07-cap: PICKED, cap-contracts/contracts/token/StakedCap.sol:StakedCap
+2025-07-debank: no public report with findings
+2025-06-notional-exponent: PICKED, notional-v4/src/AbstractYieldStrategy.sol:AbstractYieldStrategy
+2025-06-symbiotic-relay: no vault in 44 files
+2025-06-superfluid-locker-system: no vault in 10 files
+2025-06-panoptic: no public report with findings
+2025-06-chainlink: no public report with findings
+2025-05-dodo-cross-chain-dex: no vault in 9 files
+2025-05-lend-audit-contest: no vault in 3 files
+2025-05-yearn-ybold: no vault in 6 files
+2025-05-layeredge: no vault in 3 files
+2025-05-blackhole: no vault in 64 files
+2025-05-upside: no public report with findings
+2025-04-aegis-op-grant: no vault in 7 files
+2025-04-cabal: no public report with findings
+2025-04-pareto-contest: PICKED, USP/src/ParetoDollarStaking.sol:ParetoDollarStaking
+2025-04-burve: PICKED, Burve/src/integrations/pseudo4626/noopVault.sol:NoopVault
+2025-04-kinetiq: no vault in 9 files
+2025-04-bitvault: no vault in 6 files
+2025-04-forte: no public report with findings
+2025-04-virtuals-protocol: no vault in 67 files
+2025-03-starknet: no public report with findings
+2025-03-crestal-network: no vault in 5 files
+2025-03-pinlink-rwa-tokenized-depin-marketplace: no public report with findings
+2025-03-symm-io-stacking: no vault in 4 files
+2025-03-nudgexyz: no vault in 3 files
+2025-03-silo-finance: PICKED, silo-vaults/contracts/IdleVault.sol:IdleVault
+2025-02-yieldoor: no vault in 8 files
+2025-02-blend-fv: no public report with findings
+2025-02-recall: no vault in 52 files
+2025-02-thorwallet: no public report with findings
+2025-02-rova: no vault in 2 files
+2025-02-blend: no public report with findings
+2025-02-initia-cosmos: no Solidity in scope
+2025-01-iq-ai: no vault in 7 files
+2025-01-liquid-ron: PICKED, src/LiquidRon.sol:LiquidRon
+2025-01-next-generation: no vault in 6 files
+2025-01-perennial-v2-4-update: PICKED, perennial-v2/packages/vault/contracts/Vault.sol:Vault
+2025-01-peapods-finance: PICKED, contracts/contracts/AutoCompoundingPodLp.sol:AutoCompoundingPodLp
+2025-01-initia-modules: no public report with findings
+2025-01-aave-v3-3: no public report with findings
+2025-01-initia-move: no Solidity in scope
+2025-01-pump-science: no Solidity in scope
+2024-12-ethos-update: no vault in 3 files
+2024-12-seda-protocol: no vault in 6 files
+2024-12-plaza-finance: no vault in 16 files
+2024-12-mach-finance: no vault in 24 files
+2024-12-flex-perpetuals: no vault in 6 files
+2024-12-bakerfi: no public report with findings
+2024-12-numa-audit: no vault in 32 files
+2024-12-unruggable: no public report with findings
+2024-12-lambowin: no vault in 7 files
+2024-12-secondswap: no vault in 7 files
+2024-12-chainlink: no public report with findings
+2024-11-tally: no public report with findings
+2024-11-autonomint: no vault in 15 files
+2024-11-mantra: no public report with findings
+2024-11-oku: no vault in 8 files
+2024-11-ethos-network-ii: no vault in 4 files
+2024-11-mantra-dex: no Solidity in scope
+2024-11-teller-finance-update: no vault in 11 files
+2024-11-nounsdao: no public report with findings
+2024-11-hats-protocol: no vault in 4 files
+2024-11-superfluid-locking-contract: no vault in 8 files
+2024-11-concrete: no public report with findings
+2024-11-velodrome-mellow: no public report with findings
+2024-11-debita-finance-v3: no public report with findings
+2024-11-vvv-exchange-update: no vault in 2 files
+2024-11-telcoin: no public report with findings
+2024-11-chainlink: no public report with findings
+2024-11-ethena-labs: no vault in 4 files
+2024-11-nibiru: no Solidity in scope
+2024-10-gamma-rewarder: no vault in 3 files
+2024-10-mento-update: no vault in 8 files
+2024-10-loopfi: PICKED, src/PoolV3.sol:PoolV3
+2024-10-kleidi: no vault in 12 files
+2024-10-ronin: no public report with findings
+2024-10-ethos-network: no vault in 19 files
+2024-10-axion: no vault in 10 files
+2024-10-morpho-x-index: no vault in 6 files
+2024-10-superposition: no vault in 1 files
+2024-10-ramses-exchange: no vault in 10 files
+2024-10-coded-estate: no Solidity in scope
+2024-09-symmio-v0-8-4-update-contest: no vault in 84 files
+2024-09-orderly-network-solana-contract: no vault in 14 files
+2024-09-predict-fun: no vault in 4 files
+2024-09-fenix-finance: no vault in 3 files
+2024-09-kakarot: no Solidity in scope
+2024-09-panoptic: no public report with findings
+2024-08-tokamak-network: no vault in 7 files
+2024-08-wildcat: no vault in 19 files
+2024-08-morphl2: no vault in 54 files
+2024-08-chakra: no vault in 16 files
+2024-08-woofi-solana-deployment: no Solidity in scope
+2024-08-cork-protocol: no vault in 26 files
+2024-08-velar-artha: no vault in 1 files
+2024-08-basin: no vault in 3 files
+2024-08-superposition: no vault in 2 files
+2024-08-perennial-v2-update-3: a newer contest of perennial is already picked
+2024-08-phi: no vault in 9 files
+2024-08-midas-minter-redeemer: no vault in 21 files
+2024-08-winnables-raffles: no vault in 8 files
+2024-08-sentiment-v2: PICKED, protocol-v2/src/SuperPool.sol:SuperPool
+2024-08-flayer: no vault in 16 files
+2024-08-axelar-network: no vault in 163 files (142 could not be read)
+2024-08-saffron-finance: no vault in 2 files
+2024-07-reserve: no vault in 34 files
+2024-07-sense-points-marketplace: no public report with findings
+2024-07-traitforge: no vault in 6 files
+2024-07-basin: no vault in 3 files
+2024-07-kwenta-staking-contracts: no vault in 2 files
+2024-07-loopfi: a newer contest of loopfi is already picked
+2024-07-munchables: no vault in 1 files
+2024-07-exactly-stacking-contracts: PICKED, protocol/contracts/Market.sol:Market
+2024-07-benddao: no vault in 42 files
+2024-07-karak: PICKED, src/NativeVault.sol:NativeVault
+2024-07-dittoeth: PICKED, contracts/tokens/yDUSD.sol:yDUSD
+2024-07-optimism: no Solidity in scope
+2024-06-velocimeter: no vault in 13 files
+2024-06-magicsea: no vault in 14 files
+2024-06-new-scope: PICKED, zerolend-one/contracts/core/vaults/CuratedVaultBase.sol:CuratedVaultBase
+2024-06-makerdao-endgame: no public report with findings
+2024-06-allora: no Solidity in scope
+2024-06-boost-aa-wallet: no vault in 36 files
+2024-06-badger: no vault in 9 files (9 could not be read)
+2024-06-leveraged-vaults: no vault in 13 files (13 could not be read)
+2024-06-krystal-defi: no vault in 5 files
+2024-06-union-finance-update-2: no vault in 23 files
+2024-06-vultisig: no vault in 22 files
+2024-06-symmetrical-update-2: no vault in 57 files
+2024-06-size: no vault in 34 files
+2024-06-mellow: no vault in 24 files
+2024-06-panoptic: no public report with findings
+2024-06-thorchain: no Solidity in scope
+2024-05-canto: no Solidity in scope
+2024-05-aleo: no Solidity in scope
+2024-05-midas: no vault in 13 files
+2024-05-predy: no vault in 55 files
+2024-05-munchables: no vault in 1 files
+2024-05-bakerfi: PICKED, contracts/core/Vault.sol:Vault
+2024-05-andromeda-ado: no Solidity in scope
+2024-05-sophon: no vault in 5 files
+2024-05-gamma-staking: no vault in 3 files
+2024-05-napier-update: PICKED, napier-uups-adapters/src/adapters/BaseLSTVaultUpgradeable.sol:BaseLSTVaultUpgradeable
+2024-05-pooltogether: PICKED, pt-v5-vault/src/PrizeVault.sol:PrizeVault
+2024-05-tokensoft-distributor-contracts-update: no vault in 19 files
+2024-05-elfi-protocol: no vault in 39 files
+2024-05-beefy-cowcentrated-liquidity-manager: no vault in 7 files
+2024-05-kwenta-x-perennial-integration-update: no public report with findings
+2024-05-arbitrum-foundation: no vault in 34 files
+2024-05-loop: no vault in 1 files
+2024-05-olas: no Solidity in scope
+2024-04-renzo: no vault in 40 files
+2024-04-noya: PICKED, contracts/accountingManager/AccountingManager.sol:AccountingManager
+2024-04-teller-finance: no vault in 7 files
+2024-04-dyad: no vault in 6 files
+2024-04-titles: no vault in 5 files
+2024-04-arcadia-pricing-module: no vault in 4 files
+2024-04-xkeeper: no vault in 8 files
+2024-04-interest-rate-model: PICKED, protocol/contracts/Market.sol:Market
+2024-04-alchemix: no vault in 6 files
+2024-04-gondi: PICKED, src/lib/pools/Pool.sol:Pool
+2024-04-panoptic: PICKED, contracts/CollateralTracker.sol:CollateralTracker
+198 contests looked at, 24 candidates

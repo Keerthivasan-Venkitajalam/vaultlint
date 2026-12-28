@@ -1,0 +1,956 @@
+{
+ "written": "Before any tool was run on this code (see the git history of this file).",
+ "classes": {
+  "claimed": "The kind of mistake one of vaultlint's rules says it looks for.",
+  "reachable": "Shows in the code of one contract and what it is made of; a linter could have a rule for it, vaultlint has none.",
+  "out": "Needs to know what the contract is meant to do, what other contracts do, or how a market behaves."
+ },
+ "findings": [
+  {
+   "project": "2026-04-monetrix",
+   "id": "M-01",
+   "title": "PM borrow liabilities are omitted from backing, allowing phantom surplus settlement",
+   "class": "out"
+  },
+  {
+   "project": "2025-11-sukukfi",
+   "id": "H-01",
+   "title": "Missing Authorization Check Allows Unauthorized Fund Withdrawal",
+   "class": "claimed",
+   "why": "4626-AUTH: withdraw() and redeem() never ask whether the caller may spend the owner's shares.",
+   "functions": [
+    "withdraw",
+    "redeem",
+    "_withdraw"
+   ]
+  },
+  {
+   "project": "2025-11-sukukfi",
+   "id": "M-01",
+   "title": "The unregistering of vaults can be DoSed by a malicious user.",
+   "class": "reachable",
+   "why": "Removing a vault needs a token balance of exactly zero, and anyone can send in one unit.",
+   "functions": [
+    "unregisterVault"
+   ]
+  },
+  {
+   "project": "2025-11-sukukfi",
+   "id": "M-02",
+   "title": "Stale Redemption Liabilities Lead to Leveraged Losses for Remaining Shareholders and Potential Denial of Service",
+   "class": "out"
+  },
+  {
+   "project": "2025-11-sukukfi",
+   "id": "M-03",
+   "title": "fulfillRedeem may corrupt share price and allow over-redemption of assets",
+   "class": "out"
+  },
+  {
+   "project": "2025-11-brix-money",
+   "id": "M-01",
+   "title": "User can bypass staking restrictions through composer and deposit on another chain",
+   "class": "out"
+  },
+  {
+   "project": "2025-11-brix-money",
+   "id": "M-02",
+   "title": "Cross-chain unstake and fast redeem operations fail due to minAmountLD not accounting for LayerZero dust removal",
+   "class": "reachable",
+   "why": "minAmountLD is set to amountLD, which LayerZero rounds down, so the send reverts.",
+   "functions": [
+    "_handleUnstake",
+    "_fastRedeem"
+   ]
+  },
+  {
+   "project": "2025-11-brix-money",
+   "id": "M-03",
+   "title": "Incompatibility with Account Abstraction and Multisigs due to enforced address symmetry in cross chain unstaking",
+   "class": "out"
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-1",
+   "title": "Attacker/partial liquidator can extend Liquidation action by resetting  $.liquidationStart[_agent] to 0.",
+   "class": "out"
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-2",
+   "title": "Utilization rate multiplier will not shift if oracle is consulted frequently",
+   "class": "out"
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-3",
+   "title": "Lender DoS if all asset is borrowed or realized",
+   "class": "out"
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-4",
+   "title": "Cannot repay or liquidate on paused asset",
+   "class": "out"
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-5",
+   "title": "Agents can evade the full extent of a slash",
+   "class": "out"
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-6",
+   "title": "VaultAdapter::multiplier not initialized can  lead first borrows to have `utilizationRate` = 0",
+   "class": "out"
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-7",
+   "title": "post burn state fee calculation model can be gamed by burning small amounts",
+   "class": "out"
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-8",
+   "title": "Restaker rewards on zero coverage agent will be stolen by subsequent restaker interest realization",
+   "class": "out"
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-9",
+   "title": "Missing slippage protection in liquidation allows unexpected collateral loss",
+   "class": "reachable",
+   "why": "liquidate() has no parameter for the least the caller accepts.",
+   "functions": [
+    "liquidate"
+   ]
+  },
+  {
+   "project": "2025-07-cap",
+   "id": "M-10",
+   "title": "`ViewLogic::maxLiquidatable()` doesn't take the bonus into account, making the agent liquidatable again",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-1",
+   "title": "Cross-contract reentrancy allows YIELD_TOKEN theft for the `GenericERC4626` `WithdrawalRequestManager` variant",
+   "class": "reachable",
+   "why": "Reentrancy: a balance is measured before and after a call the user steers, in functions without a lock.",
+   "functions": [
+    "stakeTokens",
+    "initiateWithdraw",
+    "_initiateWithdraw",
+    "_mintYieldTokens",
+    "_stakeTokens"
+   ]
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-2",
+   "title": "Attacker can drain the entire suppliers on Morpho market by inflating collateral price",
+   "class": "claimed",
+   "why": "4626-NAV, 4626-DONATION: the price of a share, used as collateral, counts tokens anyone can send in.",
+   "functions": [
+    "price",
+    "convertToAssets",
+    "convertSharesToYieldToken",
+    "convertYieldTokenToShares",
+    "effectiveSupply",
+    "totalAssets",
+    "_yieldTokenBalance"
+   ]
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-3",
+   "title": "`DineroWithdrawRequestManager` vulnerable to token overwithdrawal via batch ID overlap",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-4",
+   "title": "When users borrow directly from Morpho price of the collateral will not be accurate",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-5",
+   "title": "`migrateRewardPool` Fails Due to Incompatible Storage Design in `CurveConvexLib`",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-6",
+   "title": "DoS might happen to `DineroWithdrawRequestManager#_initiateWithdrawImpl()` due to overflow on `++s_batchNonce`",
+   "class": "reachable",
+   "why": "A uint16 counter that anyone can advance reverts for good at 65,535.",
+   "functions": [
+    "_initiateWithdrawImpl"
+   ]
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-7",
+   "title": "`RewardManagerMixin.claimAccountRewards` lacks of necessary param check.",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-8",
+   "title": "Incorrect assumption that one (1) Pendle Standard Yield (SY) token is equal to one (1) Yield Token when computing the price in the oracle",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-9",
+   "title": "Hardcoded `useEth = true` in `remove_liquidity_one_coin` or `remove_liquidity` lead to stuck fund",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-10",
+   "title": "Malicious user can change the `TradeType` to steal funds from the vault or withdraw request manager",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "H-11",
+   "title": "Missing Slippage Protection in Expired PT Redemption Causes User Fund Loss",
+   "class": "claimed",
+   "why": "4626-SLIPPAGE: a redemption that can trade accepts a minimum of zero.",
+   "functions": [
+    "redeemExpiredPT",
+    "_redeemPT"
+   ]
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-1",
+   "title": "Hard-Coded Mainnet WETH Address Breaks All Non-Mainnet Deployments",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-2",
+   "title": "Incorrect `tokensClaimed` calculation in `EthenaCooldownHolder::_finalizeCooldown()` blocks withdrawals",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-3",
+   "title": "Single sided strategy cant do trades for ETH pools",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-4",
+   "title": "Liquidations can be frontrunned to avoid by paying as little as 1 share.",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-5",
+   "title": "Minting yield tokens single sided can be impossible if CURVE_V2 dexId is used on redemptions",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-6",
+   "title": "Withdrawals ongoing for OETH, apxETH, weETH, and almost any LST are overpriced by the oracle",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-7",
+   "title": "Rounding discrepancy between `MorphoLendingRouter::healthFactor` and `Morpho::repay` causes position migration failures",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-8",
+   "title": "Emission rewards will keep accruing even the yield strategy is empty",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-9",
+   "title": "OETH Strategy Broken as Rebasing Not Enabled",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-10",
+   "title": "Incorrect asset matching for ETH/WETH leads to potential DoS of exitPosition in CurveConvexStrategy",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-11",
+   "title": "Users unable to claim rewards when Curve LP tokens are staked to Curve Gauge.",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-12",
+   "title": "`PendlePTOracle._getPTRate` isn't correct for some market",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-13",
+   "title": "Incompatibility of `ERC20::approve` function with USDT tokens on Ethereum Mainnet chain",
+   "class": "claimed",
+   "why": "ERC20-UNCHECKED: approve() called directly on tokens such as USDT, which answer nothing.",
+   "functions": [
+    "_enterOrMigrate",
+    "_supplyCollateral",
+    "_mintYieldTokens",
+    "_stakeTokens"
+   ]
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-14",
+   "title": "Value of Etherna's Withdrawal Request is incorrect",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-15",
+   "title": "Loss of reward tokens during initiating withdrawal due to cooldown",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-16",
+   "title": "Users will be unfairly liquidated if collateral value drops after initiating withdraw request",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-17",
+   "title": "User unable to migrate under certain edge case",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-18",
+   "title": "Reducing liquidity in the hardcoded Curve sDAI/sUSDe pool leads to unnecessary slippage loss",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-19",
+   "title": "Unable to deposit to Convex in Arbitrum",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-20",
+   "title": "Lack of minimum debt threshold enables unliquidatable small positions",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-21",
+   "title": "Funds stuck if one of the withdrawal requests cannot be finalized",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-22",
+   "title": "Setup with `asset = WETH` and a Curve pool that contains Native ETH will lead to a loss for the users",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-23",
+   "title": "Unable to support Curve Pool with Native ETH",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-24",
+   "title": "Convex cannot be configured for the Yield Strategy vault in Arbitrum even though Convex is available in Arbitrum",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-25",
+   "title": "Revert in `getWithdrawRequestValue()` function will brick the account",
+   "class": "out"
+  },
+  {
+   "project": "2025-06-notional-exponent",
+   "id": "M-26",
+   "title": "`initializeMarket` can be frontran, preventing markets from being configured in `MorphoLendingRouter `",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-pareto-contest",
+   "id": "M-1",
+   "title": "Defaulted Idle CV with pending withdrawals will permanently break stablecoin accounting",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-pareto-contest",
+   "id": "M-2",
+   "title": "theft of funds for new depositers if sUSP can not absorb entire losses",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "H-1",
+   "title": "Incorrect handling of ERC4626 vaults with fees",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "H-2",
+   "title": "Incorrect implementation of `ERC4626ViewAdjustor`",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "H-3",
+   "title": "Incorrect Netting Logic Leads to Excessive Withdrawal Amounts",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "H-4",
+   "title": "Incorrect tax distribution when adding value single-sided",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "H-5",
+   "title": "Attacker captures unclaimed fees by timing deposit with range re-entry and price manipulation",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "H-6",
+   "title": "Fee Bypass in `ValueFacet.removeValueSingle`",
+   "class": "reachable",
+   "why": "A return variable is read before anything was written to it, so the fee is always zero.",
+   "functions": [
+    "removeValueSingle"
+   ]
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "H-7",
+   "title": "An attacker can drain assets from a Closure by exploiting the NoopVault via a donation attack",
+   "class": "claimed",
+   "why": "4626-OFFSET: an OpenZeppelin ERC4626 vault without virtual shares, open to the inflation attack.",
+   "functions": [
+    "(contract NoopVault)",
+    "totalAssets",
+    "deposit"
+   ]
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "H-8",
+   "title": "`ValueFacet::removeValueSingle(...)` will withdraw less than required from the vertex vault due to unaccounted tax",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "H-9",
+   "title": "Reserve Share Overflows Due to Too Strict Reward Calculation Mechanism",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "M-1",
+   "title": "User can backrun an admin calling `setEX128` and steal the difference in tokens",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "M-2",
+   "title": "Simplex ownership cannot be transferred",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "M-3",
+   "title": "Protocol fee resides in the diamond contract can be wrongly sent to users if the underlying vault temporarily disables withdrawal",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "M-4",
+   "title": "The value of each closure is not the same, and the same ValueToken cannot be used for all cids",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "M-5",
+   "title": "Invariant Breaking1",
+   "class": "out"
+  },
+  {
+   "project": "2025-04-burve",
+   "id": "M-6",
+   "title": "Incorrect earnings calculation in `removeValueSingle()` function causes partial user losses",
+   "class": "out"
+  },
+  {
+   "project": "2025-03-silo-finance",
+   "id": "M-01",
+   "title": "Supply function doesn’t account for market maxDeposit when providing assets to it",
+   "class": "reachable",
+   "why": "Deposits into another ERC-4626 vault without asking its maxDeposit().",
+   "functions": [
+    "_supplyERC4626"
+   ]
+  },
+  {
+   "project": "2025-03-silo-finance",
+   "id": "M-02",
+   "title": "SiloVault will incorrectly accrue rewards during user transfer/transferFrom actions due to unsynced totalSupply()",
+   "class": "out"
+  },
+  {
+   "project": "2025-03-silo-finance",
+   "id": "M-03",
+   "title": "SiloVault.sol :: Markets with assets that revert on zero approvals cannot be removed.",
+   "class": "reachable",
+   "why": "approve(…, 0) reverts with some tokens.",
+   "functions": [
+    "submitMarketRemoval",
+    "_setCap",
+    "setCap",
+    "updateWithdrawQueue"
+   ]
+  },
+  {
+   "project": "2025-03-silo-finance",
+   "id": "M-04",
+   "title": "Lack of slippage and deadline protection in deposit(), withdraw() and redeem()",
+   "class": "out"
+  },
+  {
+   "project": "2025-03-silo-finance",
+   "id": "M-05",
+   "title": "Incorrect reward distribution due to feeShares minting order",
+   "class": "out"
+  },
+  {
+   "project": "2025-03-silo-finance",
+   "id": "M-06",
+   "title": "Deflation attack",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-liquid-ron",
+   "id": "H-01",
+   "title": "The calculation of totalAssets() could be wrong if operatorFeeAmount > 0, this can cause potential loss for the new depositors",
+   "class": "reachable",
+   "why": "totalAssets() counts the vault's whole balance and leaves out operatorFeeAmount, which it owes.",
+   "functions": [
+    "totalAssets",
+    "getTotalStaked",
+    "getAssetsInVault"
+   ]
+  },
+  {
+   "project": "2025-01-liquid-ron",
+   "id": "M-01",
+   "title": "User can earn rewards by frontrunning the new rewards accumulation in Ron staking without actually delegating his tokens",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-liquid-ron",
+   "id": "M-02",
+   "title": "Operators are unable to perform any actions due to incorrect modifier implementation",
+   "class": "reachable",
+   "why": "`msg.sender != owner || !operator[msg.sender]` shuts out every operator: && was meant.",
+   "functions": [
+    "onlyOperator"
+   ]
+  },
+  {
+   "project": "2025-01-perennial-v2-4-update",
+   "id": "H-1",
+   "title": "Anyone can steal all funds from the `market` due to incorrect health accounting for pending pnl from difference of intent price and market price when multiple intents are used.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-perennial-v2-4-update",
+   "id": "H-2",
+   "title": "`InvariantLib` uses current position for margin check allowing to withdraw collateral while the position decrease is only pending and can cause unexpected immediate user liquidation.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-perennial-v2-4-update",
+   "id": "H-3",
+   "title": "Intent orders are guaranteed to execute, but fees from these orders are not accounted in collateral, allowing user to withdraw all collateral ignoring these pending fees.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-perennial-v2-4-update",
+   "id": "H-4",
+   "title": "When account is liquidated (protected), liquidator can increase account's position to any value up to `2**62 - 1` breaking all market accounting and stealing all market funds.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-perennial-v2-4-update",
+   "id": "M-1",
+   "title": "Vault.settle(account=coordinator) will lose profitShares",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-perennial-v2-4-update",
+   "id": "M-2",
+   "title": "Some accounts using Intents to trade might be liquidated while healthy or be unliquidatable while being unhealthy.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-perennial-v2-4-update",
+   "id": "M-3",
+   "title": "Liquidations are temporarily blocked if user's pending position close amount is greater than the latest position size.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "H-1",
+   "title": "`PodUnwrapLocker` can be drained due to an arbitrary input",
+   "class": "reachable",
+   "why": "Calls a contract address the user supplies and believes its answers.",
+   "functions": [
+    "debondAndLock",
+    "_withdraw",
+    "withdraw",
+    "earlyWithdraw"
+   ]
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "H-2",
+   "title": "Vault inflation attack in `AutoCompoundingPodLp` is possible due to incorrectly minting dead shares",
+   "class": "claimed",
+   "why": "4626-OFFSET, 4626-DONATION: the first deposit, meant to stop the inflation attack, can be taken out again.",
+   "functions": [
+    "_depositMin",
+    "create",
+    "_convertToShares",
+    "convertToShares",
+    "deposit",
+    "_deposit",
+    "totalAssets"
+   ]
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "H-3",
+   "title": "Pod DoS if the LEAVE_AS_PAIRED_LP_TOKEN option is enabled",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "H-4",
+   "title": "AutoCompoundingPodLp `_pairedLpTokenToPodLp()` does not correctly handle leftover pTKNs.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "H-5",
+   "title": "spTKNMinimalOracle `_calculateSpTknPerBase()` does not calculate correct price for podded or fraxlend pair pairedLpTKNs.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "H-6",
+   "title": "LeverageManager remove leverage will lead to stuck tokens if slippage `_podSwapAmtOutMin` is set.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "H-7",
+   "title": "Incorrect reserve mapping leads to fault swap",
+   "class": "reachable",
+   "why": "getReserves() is read in the order the caller named the tokens, not in the pool's order.",
+   "functions": [
+    "_getSwapAmt",
+    "getReserves"
+   ]
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-1",
+   "title": "MEV bots will steal from users due to an incorrectly manipulated value",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-2",
+   "title": "Liquidations will revert incorrectly due to an out-of-sync leftover collateral value",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-3",
+   "title": "`_protocolFees` can be applied multiple times in `AutoCompoundingPodLp` contract",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-4",
+   "title": "`addInterest` will not update the interest acurately which would enable users to claim rewards for time that they weren't staked inside `LendingAssetVault`",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-5",
+   "title": "Reward tokens could be locked in `VotingPool` contract",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-6",
+   "title": "Open fee is overcharged in `_addLeveragePostCallback` function",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-7",
+   "title": "The attacker can steal rewards from AutoCompoundingPodLP because in _processRewardsToPodLp, the rewards from TokenRewards are not distributed",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-8",
+   "title": "The amount of shares needed for redemption of borrow tokens is underquoted during the removal of leverage process leading to reverting.",
+   "class": "reachable",
+   "why": "convertToShares() rounds down and is used where the shares needed are asked for (previewWithdraw()).",
+   "functions": [
+    "_acquireBorrowTokenForRepayment"
+   ]
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-9",
+   "title": "Attacker can steal rewards in AutoCompoundingPodLp because he can revert the compounding with slippage",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-10",
+   "title": "The attacker can steal rewards from spTKNs because they can influence the fee processing by making a direct token transfer to the pod when the fees are below the minimum",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-11",
+   "title": "Pods with `hasTransferTax` set to `true` have an incorrect `totalSupply` because the burn fee is applied recursively to itself",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-12",
+   "title": "hardcoded V3_POS_MGR address won't be the same on every chain",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-13",
+   "title": "Transferring of _userProvidedDebtAmtMax does not work in _acquireBorrowTokenForRepayment because _props.sender is never set, which leads to a transferFrom call from address(0), causing the transaction to revert",
+   "class": "reachable",
+   "why": "A struct field is read and never written: transferFrom(address(0), …).",
+   "functions": [
+    "_acquireBorrowTokenForRepayment"
+   ]
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-14",
+   "title": "self-lending does not work with paired tokens that have a transfer tax because addLiquidityV2 does not account for fee-on-transfer on the PAIRED_LP_TOKEN",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-15",
+   "title": "Malicious actors can front-run setYieldConvEnabled",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-16",
+   "title": "Malicious Lenders can Increase the Interest owed by Borrowers Due to Wrong `UtilizationRate` Calculation",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-17",
+   "title": "Partial Liquidators can Cause the Last Liquidator to Suffer a Loss",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-18",
+   "title": "`spTKNMinimalOracle.sol` counts debond fee twice, which will make the end price (spTKN per base) higher than it should be",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-19",
+   "title": "Incorrect `minAnswer` check doesn't protect the protocol from massive price drops",
+   "class": "reachable",
+   "why": "A Chainlink answer is tested for being below minAnswer, which it can never be.",
+   "functions": [
+    "_isValidAnswer",
+    "_getChainlinkPriceFeedLatestAnswer",
+    "getPriceUSD",
+    "getPriceUSD18"
+   ]
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-20",
+   "title": "LendingAssetVault incorrectly updates vaultUtilization if CBR for a single FraxlendPair decreases.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-21",
+   "title": "LendingAssetVault should also call `_updateInterestAndMdInAllVaults()` in multiple functions.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-22",
+   "title": "AutoCompoundingPodLp does not work for advanced self-lending pods with podded fTKN as pairedLpTKN.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-23",
+   "title": "AutoCompoundingPodLp `_swapV2()` may lead to leftover tokens in multihops.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-24",
+   "title": "spTKNMinimalOracle uses DIA oracle which only supports /USD pairs, which incorrectly assumes all stablecoins are priced at 1 USD.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-25",
+   "title": "spTKNMinimalOracle `_calculateSpTknPerBase()` does not return 0, which breaks the feature of having a fallback oracle.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-26",
+   "title": "spTKNMinimalOracle does not support advanced self-lending pods, where pairedLpTKN is a podded fraxlend token.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-27",
+   "title": "AutoCompoundingPodLP does not use correct oracle price as slippage for pairedLpTKn -> pTKN swap.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-28",
+   "title": "LeverageManager closeFee is only collected for pTKN, which can be easily bypassed.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-29",
+   "title": "LeverageManager removeLeverage does not support advanced self-lending pods with podded fTKN as pairedLpTKN.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-30",
+   "title": "Zapper `_swapV3Single()` has multiple integration issues with V3 swap.",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-31",
+   "title": "VotingPool.sol Uniswap V2 pricing formula for spTKN is incorrect",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-32",
+   "title": "Malicious liquidator can intentionally leave dust amount of collateral and won't trigger bad debt handling",
+   "class": "reachable",
+   "why": "A state variable is used and nothing ever sets it.",
+   "functions": [
+    "liquidate",
+    "(state variables)"
+   ]
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-33",
+   "title": "Transaction may revert unexpectedly due to missing allowance for the lending pair asset",
+   "class": "out"
+  },
+  {
+   "project": "2025-01-peapods-finance",
+   "id": "M-34",
+   "title": "Improper Handling of Paused Tokens in `TokenRewards._resetExcluded()` Function",
+   "class": "out"
+  },
+  {
+   "project": "2024-10-loopfi",
+   "id": "H-01",
+   "title": "Rewards might be lost due to the error that _updateRewardIndex() might advance lastBalance without advancing index for a token",
+   "class": "out"
+  },
+  {
+   "project": "2024-10-loopfi",
+   "id": "H-02",
+   "title": "CDPVault.sol#liquidatePositionBadDebt() doesn’t correctly handle profit and loss",
+   "class": "out"
+  },
+  {
+   "project": "2024-10-loopfi",
+   "id": "M-01",
+   "title": "Invalid handling of flash loan fees in PositionAction::onCreditFlashLoan, forcing it to always revert",
+   "class": "out"
+  },
+  {
+   "project": "2024-10-loopfi",
+   "id": "M-02",
+   "title": "Invalid handling of risdual amount in PositionAction::onCreditFlashLoan, forcing it to revert",
+   "class": "out"
+  },
+  {
+   "project": "2024-10-loopfi",
+   "id": "M-03",
+   "title": "PositionAction4626.sol#_onWithdraw should withdraw from position CDPVault position instead of address(this)",
+   "class": "out"
+  },
+  {
+   "project": "2024-10-loopfi",
+   "id": "M-04",
+   "title": "PositionActionPendle.sol#_onWithdraw does not have slippage parameter minOut set",
+   "class": "claimed",
+   "why": "4626-SLIPPAGE: leaves a Pendle pool with a minimum of zero.",
+   "functions": [
+    "_onWithdraw"
+   ]
+  },
+  {
+   "project": "2024-10-loopfi",
+   "id": "M-05",
+   "title": "PositionAction.sol#onCreditFlashLoan may end up with stuck funds for EXACT_IN primary swaps",
+   "class": "out"
+  }
+ ]
+}

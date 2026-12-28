@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A comparison with Slither, Aderyn and Semgrep ([docs/COMPARISON.md](docs/COMPARISON.md)) on the 50 vaults of the backtest and on twelve audit contests the rules had never seen. Of the 23 confirmed findings there that a linter could reach, vaultlint found 4, Slither 2, Aderyn 1 and Semgrep none.
 - `vaultlint` without arguments checks the Foundry or Hardhat project it is started in, or every project below it. It reads `foundry.toml`, `remappings.txt` and `hardhat.config.*`, finds libraries the way forge does (also the ones libraries bring along, and `node_modules` of a workspace), picks the compiler version, and leaves out tests, scripts and mocks.
 - Folders and patterns such as `"src/**/*Vault.sol"` work as arguments, in shells that do not expand them too.
 - `vaultlint.json`: rules and severities, per path as well, files to exclude, `failOn` and `report`.
