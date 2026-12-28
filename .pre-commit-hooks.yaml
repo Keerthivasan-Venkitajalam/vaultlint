@@ -1,9 +1,0 @@
-# For https://pre-commit.com: checks the contracts a commit touches, and the ones that import them.
-- id: vaultlint
-  name: vaultlint
-  description: Defensive checks for ERC-4626, ERC-7540 and fhEVM vaults.
-  entry: vaultlint audit --changed
-  language: node
-  files: (\.sol|foundry\.toml|remappings\.txt|vaultlint\.json)$
-  pass_filenames: false
-  require_serial: true

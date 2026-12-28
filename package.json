@@ -37,7 +37,7 @@
     "build:playground": "node scripts/build-playground.mjs",
     "build:site": "node scripts/build-site.mjs",
     "backtest": "tsx backtest/run.ts",
-    "prepare": "npm run build",
+    "prepack": "npm run build",
     "audit": "tsx src/cli.ts audit",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p playground",
