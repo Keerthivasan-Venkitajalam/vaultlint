@@ -13,7 +13,14 @@ const before = (a: number[], b: number[]) => {
   return a.length < b.length;
 };
 
-const sendsEther = (c: Node) => c.expression?.nodeType === 'FunctionCallOptions' && (c.expression.names ?? []).includes('value') && calleeName(c) === 'call';
+/** Who gets the ether, when a call does nothing but send some. `transfer` and `send` leave the receiver too little gas to act. */
+const etherTo = (c: Node): Node | undefined => {
+  const callee = calleeOf(c);
+  if (c.expression?.nodeType === 'FunctionCallOptions' && (c.expression.names ?? []).includes('value') && calleeName(c) === 'call') return callee?.expression;
+  if (!/^(sendValue|safeTransferETH|forceSafeTransferETH)$/.test(calleeName(c))) return undefined;
+  // sendValue(to, x) and Library.sendValue(to, x), or to.sendValue(x)
+  return /^type\(/.test(typeOf(callee?.expression)) || callee?.nodeType === 'Identifier' ? c.arguments?.[0] : callee?.expression;
+};
 
 /** A modifier that sets a boolean or counter in state before `_;`: a reentrancy lock, whatever its name. */
 export function isLock(mod: Node | undefined, stateVars: Map<number, Node>): boolean {
@@ -85,10 +92,7 @@ export function paidFirst(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
       const callee = calleeOf(c);
       const name = calleeName(c);
       const args = (c.arguments ?? []) as Node[];
-      let ether = false;
-      if (sendsEther(c)) ether = theirs(s, callee?.expression);
-      else if (/^(sendValue|safeTransferETH|forceSafeTransferETH)$/.test(name))
-        ether = theirs(s, /^type\(/.test(typeOf(callee?.expression)) || callee?.nodeType === 'Identifier' ? args[0] : callee?.expression);
+      const ether = theirs(s, etherTo(c));
       let token = false;
       if (/^(transfer|safeTransfer)$/.test(name) && callee?.nodeType === 'MemberAccess') {
         const direct = /^contract /.test(typeOf(callee.expression));
@@ -151,7 +155,7 @@ export function lateBurn(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
       const outward = callee?.nodeType === 'MemberAccess' && /^contract /.test(typeOf(callee.expression));
       const target = ctx.byId.get(callee?.referencedDeclaration);
       const hands = outward && ether && !['view', 'pure'].includes(target?.stateMutability) && (c.arguments ?? []).some((a: Node) => theirs(s, a));
-      if (hands || sendsEther(c)) paid.push(moment(s, c));
+      if (hands || etherTo(c)) paid.push(moment(s, c));
     }
   if (!paid.length) return;
   for (const s of scopes) {

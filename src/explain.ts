@@ -152,6 +152,67 @@ function price() external view returns (uint256) {
     rate = next;
 }`,
   },
+  '4626-LATE-BURN': {
+    hack: {
+      text: 'EFVault, 9 August 2023, $286K. Ether went out first; the receiver moved the shares to another account, and what was left of them was burned.',
+      url: 'https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-08/EarningFram_exp.sol',
+    },
+    read: 'https://docs.soliditylang.org/en/latest/security-considerations.html#reentrancy',
+    flawed: `// nonReentrant covers withdraw(), not transfer(): the receiver can move the shares while it is being paid.
+function withdraw(uint256 assets) external nonReentrant returns (uint256 shares) {
+    shares = previewWithdraw(assets);
+    payable(msg.sender).sendValue(assets);
+    if (balanceOf(msg.sender) < shares) shares = balanceOf(msg.sender);
+    _burn(msg.sender, shares);
+}`,
+    fixed: `function withdraw(uint256 assets) external nonReentrant returns (uint256 shares) {
+    shares = previewWithdraw(assets);
+    _burn(msg.sender, shares);
+    payable(msg.sender).sendValue(assets);
+}`,
+  },
+  '4626-SIGNED': {
+    hack: {
+      text: 'Giddy, 23 April 2026, $1.3M. The signature covered the call data of each swap, not its router or token. An old signature was sent again with other ones.',
+      url: 'https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-04/giddyvaultv3_compound_auth_exp.sol',
+    },
+    read: 'https://eips.ethereum.org/EIPS/eip-712',
+    flawed: `function compound(Swap calldata swap, bytes calldata signature) external {
+    bytes32 hash = keccak256(abi.encode(address(this), nonce++, swap.data));
+    require(hash.recover(signature) == keeper, "signature");
+    IERC20(swap.token).forceApprove(swap.router, swap.amount);
+    swap.router.functionCall(swap.data);
+}`,
+    fixed: `function compound(Swap calldata swap, bytes calldata signature) external {
+    bytes32 hash = keccak256(abi.encode(address(this), nonce++, swap));
+    require(hash.recover(signature) == keeper, "signature");
+    IERC20(swap.token).forceApprove(swap.router, swap.amount);
+    swap.router.functionCall(swap.data);
+}`,
+  },
+  '4626-LATE-YIELD': {
+    hack: {
+      text: 'TokenVault, 20 June 2025, $3.2K. Shares bought a moment ago were counted before the yield of the past was handed out, and got a part of it.',
+      url: 'https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2025-06/TokenVault_exp.sol',
+    },
+    read: 'https://www.rareskills.io/post/staking-algorithm',
+    flawed: `function stake(uint256 amount) external {
+    totalStaked += amount;
+    staked[msg.sender] += amount;
+    rewardPerShare += ((block.timestamp - updatedAt) * rewardRate * 1e18) / totalStaked;
+    updatedAt = block.timestamp;
+    paid[msg.sender] += (amount * rewardPerShare) / 1e18;
+    IERC20(asset()).safeTransferFrom(msg.sender, address(this), amount);
+}`,
+    fixed: `function stake(uint256 amount) external {
+    if (totalStaked > 0) rewardPerShare += ((block.timestamp - updatedAt) * rewardRate * 1e18) / totalStaked;
+    updatedAt = block.timestamp;
+    totalStaked += amount;
+    staked[msg.sender] += amount;
+    paid[msg.sender] += (amount * rewardPerShare) / 1e18;
+    IERC20(asset()).safeTransferFrom(msg.sender, address(this), amount);
+}`,
+  },
   '4626-SLIPPAGE': {
     hack: {
       text: 'Beefy, mooCAKECTX, 7 November 2022, $140K. Anyone could call harvest(), and it swapped with a minimum of zero.',
