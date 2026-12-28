@@ -40,8 +40,11 @@ interface Answer {
   proxyResolution?: { isProxy?: boolean; implementations?: Array<{ address: string }> };
 }
 
-/** Looks an address up on Sourcify and follows a proxy to its implementation. */
-export async function fetchDeployed(address: string, chain = 1, get: typeof fetch = fetch): Promise<Deployed> {
+/**
+ * Looks an address up on Sourcify and follows a proxy to its implementation. Sourcify knows today's
+ * implementation; pass `behind` when the chain itself was asked which one runs.
+ */
+export async function fetchDeployed(address: string, chain = 1, get: typeof fetch = fetch, behind?: string): Promise<Deployed> {
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error(`"${address}" is not an address (0x and 40 hexadecimal digits).`);
   const ask = async (a: string): Promise<Answer | undefined> => {
     for (let attempt = 1; ; attempt++) {
@@ -54,20 +57,20 @@ export async function fetchDeployed(address: string, chain = 1, get: typeof fetc
       await new Promise((done) => setTimeout(done, attempt * 1500));
     }
   };
-  let found = await ask(address);
+  let found = behind ? undefined : await ask(address);
   const missing = (a: string, what: string) =>
     new Error(
       `${what} ${a} has no verified source on Sourcify for chain ${chain}. If it is verified on a block explorer, download the source and audit the files.`,
     );
-  if (!found) throw missing(address, 'The contract at');
+  if (!found && !behind) throw missing(address, 'The contract at');
   let at = address;
-  const implementation = found.proxyResolution?.isProxy ? found.proxyResolution.implementations?.[0]?.address : undefined;
+  const implementation = behind ? behind : found?.proxyResolution?.isProxy ? found.proxyResolution.implementations?.[0]?.address : undefined;
   if (implementation) {
     at = implementation;
     found = await ask(implementation);
     if (!found) throw missing(implementation, `${address} is a proxy, and its implementation`);
   }
-  if (!found.sources || !found.compilation) throw new Error('Sourcify sent no source for this contract.');
+  if (!found?.sources || !found.compilation) throw new Error('Sourcify sent no source for this contract.');
   if (found.compilation.language !== 'Solidity') throw new Error(`This contract is written in ${found.compilation.language}. vaultlint reads Solidity.`);
   return {
     address: at,

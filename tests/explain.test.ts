@@ -35,6 +35,28 @@ contract PriceOracle {
     uint256 public rate; uint256 public updatedAt; mapping(address => uint256) public due;
 ${body}
 }`;
+// Vaults that pay Ether, count rewards, or act on what somebody signed.
+const HOUSE = (body: string) => `${PLAIN}
+import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+struct Swap { address token; address router; uint256 amount; bytes data; }
+abstract contract House is ERC20, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+    address public keeper; uint256 public nonce; uint256 public rate = 1;
+    uint256 public totalStaked; uint256 public rewardPerShare; uint256 public updatedAt; uint256 public rewardRate;
+    mapping(address => uint256) public staked; mapping(address => uint256) public paid;
+    IERC20 internal token;
+    function asset() public view returns (address) { return address(token); }
+    function totalAssets() public view returns (uint256) { return totalSupply() * rate; }
+    function previewWithdraw(uint256 assets) public view returns (uint256) { return assets / rate; }
+    function redeem(uint256 shares) external { _burn(msg.sender, shares); token.safeTransfer(msg.sender, shares * rate); }
+}
+contract Example is House {
+    constructor() ERC20("Example", "EX") {}
+    using SafeERC20 for IERC20; using Address for address; using Address for address payable; using ECDSA for bytes32;
+${body}
+}`;
 const ASYNC = (body: string) => `${PLAIN}
 contract Example is ERC20 {
     mapping(address => mapping(address => bool)) public isOperator; mapping(address => uint256) public pendingRedeem; uint256 public totalManaged;
@@ -68,6 +90,7 @@ const frame = (id: string) => {
   if (id === '4626-DONATION') return (body: string) => VAULT(body, '');
   if (id === '4626-OFFSET') return (body: string) => `${PLAIN}\n${body}`;
   if (['4626-ORACLE', '4626-INVERTED', 'ERC20-UNCHECKED', 'REENTRANCY'].includes(id)) return OTHER;
+  if (['4626-LATE-BURN', '4626-SIGNED', '4626-LATE-YIELD'].includes(id)) return HOUSE;
   if (id.startsWith('4626')) return VAULT;
   return id.startsWith('7540') ? ASYNC : FHE;
 };

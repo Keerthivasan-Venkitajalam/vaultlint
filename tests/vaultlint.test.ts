@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compile, type CompileResult } from '../src/compile';
 import { compileSources } from '../src/compile-core';
@@ -23,6 +23,9 @@ const FILES = [
   'fixtures/ConfidentialTokenVaults.sol',
   'fixtures/VaultOracles.sol',
   'fixtures/HackedPatterns.sol',
+  'fixtures/HackedAcross.sol',
+  'fixtures/CheckedElsewhere.sol',
+  'fixtures/AuditLessons.sol',
 ];
 let result: CompileResult;
 let findings: Finding[];
@@ -104,7 +107,7 @@ describe('detectors', () => {
 
   it('report ERC-4626 exchange rates used as prices, but not bounded rates or slippage checks', () => {
     const got = findings
-      .filter((f) => f.rule === '4626-ORACLE')
+      .filter((f) => f.rule === '4626-ORACLE' && f.file === 'fixtures/VaultOracles.sol')
       .map(key)
       .sort();
     expect(got).toEqual([
@@ -134,6 +137,107 @@ describe('detectors', () => {
     ]);
   });
 
+  it('follow a value into the contracts it comes from, and see what happens in which order', () => {
+    const got = findings.filter((f) => f.file === 'fixtures/HackedAcross.sol');
+    expect(got.map((f) => `${f.severity} ${key(f)}:${f.line}`)).toEqual([
+      'high 4626-SPOT AskingVaultFlawed.totalAssets:70',
+      'high 4626-LATE-BURN EtherVaultFlawed.withdraw:134',
+      'high 4626-SIGNED SignedVaultFlawed._hash:251',
+      'medium 4626-LATE-YIELD DripBase._drip:170',
+    ]);
+    // `converter` is only an address: that it is a SpotConverter follows from `new SpotConverter(…)`.
+    expect(got[0].path?.map((p) => `${p.contract}.${p.function}:${p.line}`)).toEqual(['CurveStrategy.value:54', 'SpotConverter.toUnderlying:34']);
+    expect(got[2].message).toContain('covers Swap.data but not router, amount, from');
+  });
+
+  it('know a check in the forms real projects write it, and what only looks like one', () => {
+    const got = findings.filter((f) => f.file === 'fixtures/CheckedElsewhere.sol').map((f) => `${key(f)}:${f.line}`);
+    expect(got).toEqual([
+      '7540-AUTH RequestManagerFlawed.requestRedeem:72',
+      '7540-AUTH RequestManagerFlawed.redeem:80',
+      '7540-AUTH RequestManagerFlawed.deposit:87',
+      '7540-AUTH RequestManagerFlawed.withdraw:95',
+      '7540-AUTH RequestManagerFlawed.mint:103',
+      'FHE-DECRYPT-UNVERIFIED BatcherFlawed.settleData:191',
+      'FHE-HANDLE-AUTH BatcherFlawed.onConfidentialTransferReceived:180',
+      'FHE-DECRYPT-HANDLES BatcherFlawed.settle:196',
+      'FHE-HANDLE-AUTH BatcherFlawed.discloseAndTake:203',
+      'FHE-ALLOW-THIS BatcherFlawed.onConfidentialTransferReceived:182',
+      'FHE-ALLOW-THIS BatcherFlawed.onConfidentialTransferReceived:183',
+      'FHE-DECRYPT-REPLAY BatcherFlawed.discloseAndTake:206',
+    ]);
+  });
+
+  it('know what audit reports called a false alarm, and what they said was missing', () => {
+    const got = findings.filter((f) => f.file === 'fixtures/AuditLessons.sol');
+    expect(got.map((f) => `${f.severity} ${key(f)}:${f.line}`)).toEqual([
+      'high 4626-CALLDATA DirectActionFlawed.send:121',
+      'high 4626-CALLDATA ProxiedVaultFlawed.send:145',
+      'high 4626-ORACLE PodPriceFlawed.price:220',
+      'high 4626-ORACLE PodPriceFlawed.syncedPrice:224',
+      'high 4626-DONATION SplitVault.totalAssets:255',
+      'high REENTRANCY Till._send:303',
+      'medium ERC20-UNCHECKED NamedTokensFlawed.take:68',
+      'medium ERC20-UNCHECKED NamedTokensFlawed.take:69',
+      'medium ERC20-UNCHECKED NamedTokensFlawed.take:70',
+      'medium REENTRANCY PaysFirstFlawed.withdraw:313',
+      'medium 4626-SLIPPAGE Wrapping._leave:410',
+      'medium 4626-SLIPPAGE ZeroMinimumFlawed.withdraw:421',
+    ]);
+    expect(got.find((f) => f.line === 303)!.message).toContain('claim() pays out before it updates credit');
+    expect(got.find((f) => f.line === 410)!.message).toContain('minTokenOut is a fixed 0');
+  });
+
+  it('judge a rate by the contract that the chain says is asked for it', () => {
+    const nodes = result.sources['fixtures/AuditLessons.sol'].ast.nodes as any[];
+    const all = new Map(Object.values(result.sources).flatMap((s) => s.ast.nodes.map((n: any) => [n.id, n])));
+    const named = (name: string) => {
+      const c = nodes.find((n) => n.name === name);
+      return { name, bases: c.linearizedBaseContracts.map((id: number) => all.get(id)), fn: c.nodes.find((n: any) => n.name === 'convertToAssets') };
+    };
+    const oracle = (name: string) =>
+      audit(result, ['fixtures/AuditLessons.sol'], { links: (c) => (c.expression?.memberName === 'convertToAssets' ? [named(name)] : []) })
+        .filter((f) => f.rule === '4626-ORACLE')
+        .map((f) => f.contract);
+    expect(oracle('BookedPodSafe')).toEqual([]);
+    expect(oracle('LoosePod')).toEqual(['PodPriceSafe', 'PodPriceFlawed', 'PodPriceFlawed']);
+  });
+
+  it.each([
+    ['require(wards[msg.sender] == 1);', []],
+    ['require(wards[msg.sender] > 0, "ward");', []],
+    ['if (wards[msg.sender] != ON) revert();', []],
+    ['if (wards[msg.sender] == 0) revert();', []],
+    ['require(isKeeper[msg.sender] == true);', []],
+    ['require(isKeeper[msg.sender] || msg.sender == boss);', []],
+    ['require(!(msg.sender != boss));', []],
+    ['require(isBoss());', []],
+    ['require(points[msg.sender] > 0);', ['4626-CALLDATA', '7540-AUTH']],
+    ['require(wards[msg.sender] >= 0);', ['4626-CALLDATA', '7540-AUTH']],
+    ['require(wards[tx.origin] == 1);', ['4626-CALLDATA', '7540-AUTH']],
+    ['', ['4626-CALLDATA', '7540-AUTH']],
+  ])('judge %s the same in every rule that asks who may call', (gate, rules) => {
+    const source = `pragma solidity ^0.8.24;
+contract Vault {
+  mapping(address => uint256) public wards; mapping(address => uint256) public points; mapping(address => bool) public isKeeper; mapping(address => uint256) public claims;
+  address boss; uint256 constant ON = 1;
+  constructor() { wards[msg.sender] = 1; boss = msg.sender; }
+  function isBoss() internal view returns (bool) { return msg.sender == boss; }
+  function totalAssets() external view returns (uint256) { return points[boss]; }
+  function deposit(uint256 assets) external { points[msg.sender] += assets; }
+  function run(address target, bytes calldata data) external { ${gate} (bool ok, ) = target.call(data); require(ok); }
+  function redeem(uint256 shares, address receiver, address controller) external returns (uint256) { ${gate} claims[controller] -= shares; claims[receiver] += shares; return shares; }
+}`;
+    const r = compileSources(createRequire(import.meta.url)('solc'), { 'V.sol': source }, (path) => ({ error: path }));
+    expect(r.errors).toEqual([]);
+    expect(
+      audit(r, ['V.sol'])
+        .map((f) => f.rule)
+        .filter((id) => id.endsWith('AUTH') || id.endsWith('CALLDATA'))
+        .sort(),
+    ).toEqual(rules);
+  });
+
   it('report nothing for the fixed vaults', () => {
     expect(findings.filter((f) => f.contract.endsWith('Safe')).map(key)).toEqual([]);
   });
@@ -144,11 +248,11 @@ describe('detectors', () => {
   });
 
   it('point at the right lines', () => {
-    const at = (rule: string) => findings.find((f) => f.rule === rule)!.line;
+    const at = (rule: string) => findings.find((f) => f.rule === rule && !/CheckedElsewhere|AuditLessons/.test(f.file))!.line;
     expect(at('FHE-DECRYPT-UNVERIFIED')).toBe(65);
     expect(at('REENTRANCY')).toBe(72);
     expect(at('4626-DONATION')).toBe(17);
-    expect(findings.filter((f) => f.rule === '7540-AUTH').map((f) => f.line)).toEqual([62, 69, 76]);
+    expect(findings.filter((f) => f.rule === '7540-AUTH' && f.contract === 'AsyncVaultFlawed').map((f) => f.line)).toEqual([62, 69, 76]);
   });
 
   it('exercise every rule', () => {
@@ -285,9 +389,26 @@ describe('older compilers', () => {
     expect(compileSources(solc, { 'A.sol': 'contract A {}' }, () => ({ error: 'none' })).errors).toEqual([]);
     await solcRelease('0.8.99+commit.test', dir);
     expect(asked).toEqual(['list.json', 'soljson-v0.8.99.js']);
-    // Somebody changes the file on disk.
+  });
+
+  it('are fetched again when the copy on disk was changed, or only half written', async () => {
+    const asked = serve(sha(real));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/list.json`, '{ "builds": [{ "pa');
     writeFileSync(`${dir}/soljson-v0.8.99.cjs`, 'module.exports = 1');
-    await expect(solcRelease('0.8.99+commit.test', dir)).rejects.toThrow('does not match its published SHA-256');
+    const solc = await solcRelease('0.8.99+commit.test', dir);
+    expect(compileSources(solc, { 'A.sol': 'contract A {}' }, () => ({ error: 'none' })).errors).toEqual([]);
+    expect(asked).toEqual(['list.json', 'soljson-v0.8.99.js']);
+    expect(sha(readFileSync(`${dir}/soljson-v0.8.99.cjs`))).toBe(sha(real));
+    expect(readdirSync(dir).sort()).toEqual(['list.json', 'soljson-v0.8.99.cjs']);
+  });
+
+  it('still run when there is nowhere to keep them', async () => {
+    serve(sha(real));
+    mkdirSync('tests/.generated', { recursive: true });
+    writeFileSync('tests/.generated/a-file', '');
+    const solc = await solcRelease('0.8.99+commit.test', 'tests/.generated/a-file/solc');
+    expect(compileSources(solc, { 'A.sol': 'contract A {}' }, () => ({ error: 'none' })).errors).toEqual([]);
   });
 
   it('are refused when the download is not what was published, or was never published', async () => {

@@ -10,7 +10,8 @@ const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
 let wrong = 0;
 let read = 0;
 for (const note of [HERO, ...SHEET, ...NOTES]) {
-  if (!note.rule) continue; // Notes without a rule carry a sentence, not code.
+  // Notes without a rule carry a sentence, not code. A setting is what the chain answered.
+  if (!note.rule || ('setting' in note && note.setting)) continue;
   const from =
     hacks.find((c) => c.address?.toLowerCase() === note.address.toLowerCase()) ??
     hacks.find((c) => note.repo && `${c.repo}@${c.commit?.slice(0, 7)}` === note.repo);

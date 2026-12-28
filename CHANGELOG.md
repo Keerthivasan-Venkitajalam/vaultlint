@@ -6,7 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-28
+
+The first version on npm since 1.3.1; it includes everything listed under 1.4.0.
+
 ### Added
+- `audit --address` follows the contracts a vault gets its numbers from (strategies, price feeds, markets), through public endpoints that need no key. A finding in another contract shows the way there.
+- `audit --address` reads what a vault is set to and lists it apart from the findings, with the block and every answer it is based on: asset and market, price feeds and their age, owner and what the owner can call, upgradeability, storage moved by an upgrade.
+- `--block`, `--rpc` and `--code-only` for `audit --address`.
+- The website does the same in the browser: it follows the contracts a vault asks, and shows what it is set to with every question and answer behind it.
+- `4626-LATE-BURN` (high): pays out before it looks up how many shares are left to burn (EFVault, August 2023).
+- `4626-SIGNED` (high): a signature that covers only part of what the caller hands in (Giddy).
+- `4626-LATE-YIELD` (medium): new shares counted before the yield of the past is handed out (TokenVault).
+- `REENTRANCY` for vaults: a payout before the shares are burned or the books are updated, also through helpers and with tokens that call their receiver.
+- `4626-SLIPPAGE`: a fixed 0 for the least amount to receive, when nothing checks the amount afterwards. Two audit reports had it (Notional Exponent H-11, LoopFi M-04).
 - A comparison with Slither, Aderyn and Semgrep ([docs/COMPARISON.md](docs/COMPARISON.md)) on the 50 vaults of the backtest and on twelve audit contests the rules had never seen. Of the 23 confirmed findings there that a linter could reach, vaultlint found 4, Slither 2, Aderyn 1 and Semgrep none.
 - `vaultlint` without arguments checks the Foundry or Hardhat project it is started in, or every project below it. It reads `foundry.toml`, `remappings.txt` and `hardhat.config.*`, finds libraries the way forge does (also the ones libraries bring along, and `node_modules` of a workspace), picks the compiler version, and leaves out tests, scripts and mocks.
 - Folders and patterns such as `"src/**/*Vault.sol"` work as arguments, in shells that do not expand them too.
@@ -21,15 +34,26 @@ All notable changes to this project are documented here. The format follows
 - SARIF results have fingerprints, so an alert stays the same alert when code above it moves, and rules carry their explanation.
 
 ### Changed
+- The backtest reads each vault at the block before its hack. The rules catch 22 of the 28 (15 before); the new seven were read before their rules were written. The frozen result is still 2 of 19.
+- The cause of the Zunami hack is corrected: the price came from SushiSwap's `getAmountsOut()`, not from Curve.
 - A file that does not compile no longer stops the others from being checked. The run still ends with exit code 2 and says what is missing and what to run.
 - Text reports show the flagged line, and a summary with files and time goes to stderr.
 - Messages about missing libraries, a compiler that is needed and a network that is down say what to do.
 - The compiler is loaded only when something has to be compiled: `--version` and `rules` no longer wait for it, and neither does a project in which nothing changed.
 
 ### Fixed
+- False alarms, each with a test and a flawed twin that still fires:
+  - `7540-AUTH` behind a numeric `wards` gate.
+  - `FHE-ALLOW-THIS` on chained grants, `FHE-DECRYPT-UNVERIFIED` on module settings, `FHE-DECRYPT-HANDLES` on `handles.checkSignatures(…)`, `FHE-HANDLE-AUTH` in a callback from a known token.
+  - `ERC20-UNCHECKED` on NFTs, on wrapped coins, and on tokens the source names that are known to revert.
+  - `4626-CALLDATA` in code that runs only by delegatecall in the caller's own proxy.
+  - `4626-ORACLE` on a contract of the project's own that counts its assets in a variable.
+  - `4626-DONATION` when the virtual shares are added in the share token.
 - `--fail-on` with a typo let every run pass. It is an error now, like an unknown `--format` or a `--remap` without a target.
 - `vaultlint audit src` stopped with `EISDIR`.
 - `--address` without a connection said only "fetch failed".
+- The website waited forever when the browser had half a compiler in its cache.
+- A compiler that was changed or only half written on disk is downloaded again, instead of failing every run until it was deleted. A cache folder that can't be written to no longer stops the check.
 
 ## [1.4.0] - 2026-12-28
 
@@ -105,8 +129,9 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - First release: fhEVM and ERC-4626 rules on the typed solc AST, SARIF output, GitHub Action, ERC-4626 Foundry property-suite generator.
 
-[Unreleased]: ../../compare/v1.4.0...HEAD
-[1.4.0]: ../../compare/v1.3.1...v1.4.0
+[Unreleased]: ../../compare/v1.5.0...HEAD
+[1.5.0]: ../../compare/v1.3.1...v1.5.0
+[1.4.0]: ../../compare/v1.3.1...9321e40
 [1.3.1]: ../../compare/v1.3.0...v1.3.1
 [1.3.0]: ../../compare/v1.2.0...v1.3.0
 [1.2.0]: ../../compare/v1.1.0...v1.2.0

@@ -10,6 +10,8 @@ import { bundled } from './compile';
 import type { Solc } from './compile-core';
 import { CONFIG } from './config';
 import { CHAINS, compileDeployed, deployedOptions, fetchDeployed, ownFiles } from './deployed';
+import { auditLive, contractsText, fetchLive } from './live';
+import { settingsText } from './settings';
 import { audit, RULES, type Severity } from './detectors';
 import { closest, explainText, SEVERITIES } from './explain';
 import { applyFixes, suggestFix } from './fixes';
@@ -45,7 +47,8 @@ const USAGE = `vaultlint: defensive checks for ERC-4626, ERC-7540 and confidenti
 
   vaultlint                          check the Foundry or Hardhat project in this folder
   vaultlint audit [path...]          check a project, a folder, files or a pattern such as "src/**/*Vault.sol"
-  vaultlint audit --address 0x… [--chain ethereum]     check a deployed contract, from its verified source
+  vaultlint audit --address 0x… [--chain ethereum]     check a deployed contract: its verified source, the contracts it asks
+                                     for its numbers, and what it is set to
   vaultlint explain <rule>           what a rule means, what it has cost, and how to fix it
   vaultlint rules                    list the rules
   vaultlint invariants …             write Foundry property tests for a vault (vaultlint invariants --help)
@@ -69,6 +72,11 @@ How to report
 Finding libraries (foundry.toml, remappings.txt and node_modules are read by themselves)
   --include <folder>        another folder with libraries
   --remap <prefix=path>     another remapping
+
+For a deployed contract (--address)
+  --block <number>          read the chain as it was at this block
+  --rpc <url>               ask your own node instead of public ones
+  --code-only               read no chain, only the source
 
   --jobs <n>                compilers to run side by side (default: chosen by project size and free memory)
   --no-cache                check everything again, also what did not change
@@ -107,6 +115,9 @@ const AUDIT_OPTIONS = {
   fix: { type: 'boolean', default: false },
   address: { type: 'string' },
   chain: { type: 'string', default: '1' },
+  block: { type: 'string' },
+  rpc: { type: 'string', multiple: true },
+  'code-only': { type: 'boolean', default: false },
   changed: { type: 'boolean', default: false },
   'changed-since': { type: 'string' },
   baseline: { type: 'string' },
@@ -151,8 +162,14 @@ async function auditDeployed(values: AuditValues, format: Format, failOn: Severi
     throw new Wrong('--address checks a contract that is already deployed. There are no files to fix, watch or compare.');
   const chain = Number(CHAINS[values.chain!.toLowerCase()] ?? values.chain);
   if (!Number.isInteger(chain)) throw new Wrong(`Unknown chain "${values.chain}". Use its number, or one of: ${Object.keys(CHAINS).join(', ')}.`);
-  const deployed = await fetchDeployed(values.address!, chain, ((url: string) =>
-    reach(url, 'the source of a deployed contract comes from there')) as typeof fetch);
+  const block = values.block === undefined ? undefined : Number(values.block);
+  if (block !== undefined && !(Number.isSafeInteger(block) && block > 0)) throw new Wrong(`--block takes a block number, not "${values.block}".`);
+  if (values['code-only'] && (block || values.rpc)) throw new Wrong('--code-only reads no chain, so --block and --rpc have nothing to do.');
+  const source = ((url: string) => reach(url, 'the source of a deployed contract comes from there')) as typeof fetch;
+  const live = values['code-only']
+    ? { deployed: await fetchDeployed(values.address!, chain, source), chain: undefined, trouble: undefined }
+    : await fetchLive(values.address!, chain, { block, urls: values.rpc, source });
+  const { deployed } = live;
   const files = ownFiles(deployed);
   io.err(
     `${deployed.name.slice(deployed.name.lastIndexOf(':') + 1)}  ${deployed.address}${deployed.proxy ? `, behind the proxy ${deployed.proxy}` : ''}\n` +
@@ -161,13 +178,28 @@ async function auditDeployed(values: AuditValues, format: Format, failOn: Severi
   const compiler: Solc = /^0\.[89]\./.test(deployed.compiler) ? bundled : await solcRelease(deployed.compiler);
   const result = compileDeployed(compiler, deployed);
   if (result.errors.length) throw new Wrong(`Compilation failed (${result.compiler}):\n${result.errors.join('\n')}`);
-  const findings = audit(result, files, deployedOptions(deployed))
+  let found = audit(result, files, deployedOptions(deployed));
+  let sources: Record<string, string> = deployed.sources;
+  // A chain that does not answer costs the settings, never the findings in the code.
+  let { trouble } = live;
+  if (live.chain)
+    try {
+      const compilerFor = async (version: string) => (/^0\.[89]\./.test(version) ? bundled : solcRelease(version));
+      const more = await auditLive(deployed, result, { chain: live.chain, compiler: compilerFor });
+      found = more.findings;
+      sources = { ...more.sources, ...sources };
+      io.err(`${contractsText(more.contracts)}${settingsText(more.settings)}\n`);
+    } catch (e) {
+      trouble = e instanceof Error ? e.message : String(e);
+    }
+  if (trouble) io.err(`Only the code was checked, not the contracts it asks or its settings. ${trouble}\n\n`);
+  const findings = found
     .filter((f) => atLeast((values.report as Severity) ?? 'low', f.severity))
     .map((f) => {
       const fix = deployed.sources[f.file] === undefined ? undefined : suggestFix(f, deployed.sources[f.file]);
       return fix ? { ...f, fix } : f;
     });
-  print({ findings, files, sources: deployed.sources, problems: [], compiler: result.compiler, failOn, notes: [] }, values, format, io);
+  print({ findings, files, sources, problems: [], compiler: result.compiler, failOn, notes: [] }, values, format, io);
   return findings.some((f) => atLeast(failOn, f.severity)) ? 1 : 0;
 }
 
@@ -222,6 +254,7 @@ async function auditCommand(args: string[], io: Io): Promise<number> {
     return auditDeployed(values, format, failOn ?? 'high', io);
   }
   if (values.address === '') throw new Wrong('--address needs an address (0x and 40 hexadecimal digits).');
+  for (const only of ['block', 'rpc', 'code-only'] as const) if (values[only]) throw new Wrong(`--${only} belongs to --address.`);
 
   const targets = () => findTargets(positionals, io.cwd, values.remap);
   const keeps = !values['no-cache'] && !!io.build;

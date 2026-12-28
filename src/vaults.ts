@@ -2,7 +2,9 @@
 // libraries are taken together. Each one is a mistake that has emptied a real vault (see backtest/).
 import type { Severity } from './detectors';
 import { collect, referencedIds, rootDeclaration, typeOf, walk, type Node } from './ast';
-import { bound, calleeName, calleeOf, calls, effective, expand, isPublic, params, refersTo, type Scope } from './scope';
+import { lateBurn, lateYield, paidFirst, signedInPart } from './order';
+import { basesOf } from './tokens';
+import { bound, calleeName, calleeOf, calls, effective, expand, isPublic, params, refersTo, type Links, type Scope } from './scope';
 
 export interface VaultCtx {
   contract: Node;
@@ -12,7 +14,25 @@ export interface VaultCtx {
   nodeText: (n: Node) => string;
   /** True for code in the audited files (not in a library they import). */
   own: (n: Node) => boolean;
-  report: (rule: string, at: Node, fn?: Node, message?: string, severity?: Severity) => void;
+  report: (rule: string, at: Node, fn?: Node, message?: string, severity?: Severity, path?: Step[]) => void;
+  /** Where calls to other contracts go, as far as that is known. */
+  links: Links;
+  /** Where the contract is deployed, if it is. */
+  self?: string;
+  /** File, line and text of a node, for a finding that crosses contracts. */
+  where: (n: Node) => { file: string; line: number; code: string };
+}
+
+type Reading = Pick<VaultCtx, 'byId' | 'nodeText'>;
+
+/** One contract on the way from the vault to the mistake. */
+export interface Step {
+  contract: string;
+  address?: string;
+  function: string;
+  file: string;
+  line: number;
+  code: string;
 }
 
 const THIS = /^(payable\()?(address\()?this\)?\)?$/;
@@ -32,7 +52,7 @@ const paths = (ctx: VaultCtx, fn: Node) => expand(fn, ctx.byId, ctx.nodeText, ct
  * What an expression stands for, through locals and helper parameters that only rename it:
  * `address bold = asset();` then `IERC20(bold)` is `asset()`, `address sender = msg.sender;` is `msg.sender`.
  */
-function resolved(ctx: VaultCtx, scope: Scope, n: Node, depth = 0): string {
+export function resolved(ctx: Reading, scope: Scope, n: Node, depth = 0): string {
   const inner = n.nodeType === 'FunctionCall' && n.kind === 'typeConversion' ? (n.arguments?.[0] as Node | undefined) : undefined;
   if (inner) return resolved(ctx, scope, inner, depth);
   const t = bound(scope, ctx.nodeText(n));
@@ -48,7 +68,7 @@ function resolved(ctx: VaultCtx, scope: Scope, n: Node, depth = 0): string {
 
 // ---------- who may take shares out ----------
 
-const SENDER = /\bmsg\.sender\b|\b_msgSender\(\)|\b_?msgSender\(\)/;
+export const SENDER = /\bmsg\.sender\b|\b_msgSender\(\)|\b_?msgSender\(\)/;
 /** Functions whose job is to decide whether someone may act for someone else. */
 const AUTHORISES = /allow|auth|operator|spend|approv|permit|valid|check|can[A-Z]|only|role|sign|require|restrict|whitelist|guard/i;
 
@@ -271,26 +291,32 @@ function shareValue(ctx: VaultCtx) {
   if (oz && !hasOffset(ctx)) ctx.report('4626-OFFSET', ctx.contract, undefined, `${ctx.contract.name} inherits ERC4626 without overriding _decimalsOffset().`);
 }
 
-/** Virtual shares: an override of OpenZeppelin's hook that is not zero, or a constant added to the supply by hand. */
+/**
+ * Virtual shares: an override of OpenZeppelin's hook that is not zero, or a constant added to the supply by
+ * hand (`supply + 1e6`, `supply += VIRTUAL`), here or in the share token that the vault leaves the sum to.
+ */
 function hasOffset(ctx: VaultCtx): boolean {
   const offset = effective(ctx.bases, '_decimalsOffset', []);
   if (offset && ctx.own(offset) && !/\breturn\s+0\s*;/.test(ctx.nodeText(offset.body))) return true;
+  const isSupply = (n: Node) => /supply/i.test(ctx.nodeText(n));
+  const adds = (body: Node) =>
+    collect(body, (n) => {
+      if (n.nodeType === 'Assignment') return n.operator === '+=' && isSupply(n.leftHandSide) && isConstant(ctx, n.rightHandSide);
+      const sides = n.nodeType === 'BinaryOperation' && n.operator === '+' ? [n.leftExpression, n.rightExpression] : [];
+      return sides.some(isSupply) && sides.some((x: Node) => isConstant(ctx, x));
+    }).length > 0;
   for (const name of ['convertToShares', '_convertToShares', 'previewDeposit']) {
     const fn = effective(ctx.bases, name);
     if (!fn || !ctx.own(fn)) continue;
-    for (const s of paths(ctx, fn))
-      if (
-        ctx.own(s.of) &&
-        collect(
-          s.body,
-          (n) =>
-            n.nodeType === 'BinaryOperation' &&
-            n.operator === '+' &&
-            [n.leftExpression, n.rightExpression].some((x: Node) => /supply/i.test(ctx.nodeText(x))) &&
-            [n.leftExpression, n.rightExpression].some((x: Node) => isConstant(ctx, x)),
-        ).length
-      )
-        return true;
+    for (const s of paths(ctx, fn)) {
+      if (!ctx.own(s.of)) continue;
+      if (adds(s.body)) return true;
+      for (const c of calls(s.body)) {
+        const asked = ctx.byId.get(calleeOf(c)?.referencedDeclaration);
+        const type = outward(c) && asked?.nodeType === 'FunctionDefinition' && asked.body ? ctx.byId.get(asked.scope) : undefined;
+        if (type && expand(asked!, ctx.byId, ctx.nodeText, basesOf(type, ctx.byId)).some((x) => ctx.own(x.of) && adds(x.body))) return true;
+      }
+    }
   }
   return false;
 }
@@ -327,8 +353,13 @@ function isSeeded(ctx: VaultCtx): boolean {
 
 // ---------- what anyone can make the vault do ----------
 
+/** One condition for the call to go on: at least one of `any` has to be true (`holds`), or at least one has to be false. */
+interface Condition {
+  any: Node[];
+  holds: boolean;
+}
 /** Conditions that have to hold for the call to go on. A `require(a && b)` gives both; `if (a || b) revert` gives neither a nor b. */
-function gates(body: Node): Node[][] {
+function conditions(body: Node, nodeText: (n: Node) => string): Condition[] {
   const split = (n: Node, op: string): Node[] =>
     n.nodeType === 'TupleExpression' && n.components?.length === 1
       ? split(n.components[0], op)
@@ -337,22 +368,94 @@ function gates(body: Node): Node[][] {
         : [n];
   const stops = (n: Node | undefined) =>
     !!n && collect(n, (x) => x.nodeType === 'RevertStatement' || (x.nodeType === 'FunctionCall' && /^(revert|require)$/.test(calleeName(x)))).length > 0;
-  const out: Node[][] = [];
+  // "Only the whitelist, until block N" ends by itself.
+  const passing = new Set(
+    collect(body, (n) => n.nodeType === 'IfStatement' && /^block\.(number|timestamp) *<=? *[\w.]+$/.test(nodeText(n.condition))).flatMap((f) =>
+      calls(f.trueBody),
+    ),
+  );
+  const out: Condition[] = [];
   for (const c of calls(body))
-    if (/^(require|assert)$/.test(calleeName(c)) && c.arguments?.[0]) for (const part of split(c.arguments[0], '&&')) out.push(split(part, '||'));
+    if (/^(require|assert)$/.test(calleeName(c)) && c.arguments?.[0] && !passing.has(c))
+      for (const part of split(c.arguments[0], '&&')) out.push({ any: split(part, '||'), holds: true });
   for (const f of collect(body, (n) => n.nodeType === 'IfStatement')) {
-    if (stops(f.trueBody)) for (const part of split(f.condition, '||')) out.push(split(part, '&&'));
+    if (calls(f.trueBody).some((c) => passing.has(c))) continue;
+    if (stops(f.trueBody)) for (const part of split(f.condition, '||')) out.push({ any: split(part, '&&'), holds: false });
     // modifier only() { if (msg.sender == owner) _; }
-    else if (collect(f.trueBody, (n) => n.nodeType === 'PlaceholderStatement').length) for (const part of split(f.condition, '&&')) out.push(split(part, '||'));
+    else if (collect(f.trueBody, (n) => n.nodeType === 'PlaceholderStatement').length)
+      for (const part of split(f.condition, '&&')) out.push({ any: split(part, '||'), holds: true });
   }
   return out;
+}
+export const gates = (body: Node, nodeText: (n: Node) => string): Node[][] => conditions(body, nodeText).map((c) => c.any);
+
+/** Names of accounts that a contract trusts, and of lists that ordinary users are on. */
+const TRUSTED = /ward|role|auth|admin|owner|govern|guardian|keeper|operator|manager|strategist|curator|minter|relayer|bridge|canCall/i;
+const MANY = /white|allow|kyc|member|investor|holder|deposit|eligib|user|balance|share|stake|accredit|verified/i;
+const ONLY_SENDER = new RegExp(`^(${SENDER.source})$`);
+
+/**
+ * True when only accounts that the contract chose can call: a fixed address, or a list of trusted ones,
+ * kept as a flag (`isKeeper[msg.sender]`) or as a number (`wards[msg.sender] == 1`). What the caller
+ * writes cannot choose the account, and a whitelist of users does not count: being on it says who
+ * somebody is, not that they may act for someone else.
+ */
+export function trustedOnly(ctx: Reading, scopes: Scope[]): boolean {
+  const written = params(scopes[0].of).map((p) => p.id);
+  const fromCaller = (n: Node) => [...referencedIds(n)].some((id) => written.some((p) => refersTo(scopes, id, p)));
+  const trusts = (s: Scope, n: Node, holds: boolean, depth = 0): boolean => {
+    const sender = (x: Node | undefined) => !!x && ONLY_SENDER.test(resolved(ctx, s, x));
+    /** wards[msg.sender], isKeeper[pool][msg.sender], _roles[ROLE].members[msg.sender] */
+    const listed = (x: Node | undefined): boolean => {
+      if (x?.nodeType !== 'IndexAccess' || fromCaller(x)) return false;
+      const list = ctx.nodeText(x.baseExpression);
+      return (sender(x.indexExpression) && (!MANY.test(list) || /role/i.test(list))) || listed(x.baseExpression);
+    };
+    if (n.nodeType === 'TupleExpression' && n.components?.length === 1) return trusts(s, n.components[0], holds, depth);
+    if (n.nodeType === 'UnaryOperation' && n.operator === '!') return trusts(s, n.subExpression, !holds, depth);
+    if (n.nodeType === 'IndexAccess') return holds && typeOf(n) === 'bool' && listed(n);
+    if (n.nodeType === 'BinaryOperation')
+      return [
+        [n.leftExpression, n.rightExpression],
+        [n.rightExpression, n.leftExpression],
+      ].some(([a, b]: Node[]) => {
+        const same = n.operator === '==' ? holds : n.operator === '!=' ? !holds : undefined;
+        if (sender(a)) return !!same && !sender(b) && !fromCaller(b) && !/tx\.origin|^0$|^address\(0/.test(resolved(ctx, s, b));
+        if (!listed(a)) return false;
+        const value = /^(?:int_const (\d+)|bool)$/.exec(typeOf(b));
+        if (value && !value[1]) return same === (ctx.nodeText(b) === 'true');
+        // On a list is 1, or a constant with a name. "Not zero" is said about balances too, so there the name has to help.
+        if (value?.[1] === '0') return TRUSTED.test(ctx.nodeText(a)) && (n.operator === '>' ? holds && a === n.leftExpression : same === false);
+        return !!same && (!!value || !!ctx.byId.get(b.referencedDeclaration)?.constant);
+      });
+    if (n.nodeType !== 'FunctionCall' || n.kind === 'typeConversion' || fromCaller(n)) return false;
+    // hasRole(KEEPER, msg.sender) is told who asks; isOwner() looks for itself.
+    const name = calleeName(n);
+    if ((n.arguments ?? []).some(sender)) return holds && TRUSTED.test(name) && !/white|allow/i.test(name);
+    const inside = scopes.find((x) => x.from?.call === n);
+    const answers = inside ? collect(inside.body, (x) => x.nodeType === 'Return') : [];
+    return answers.length === 1 && !!answers[0].expression && depth < 4 && trusts(inside!, answers[0].expression, holds, depth + 1);
+  };
+  return scopes.some(
+    (s) =>
+      conditions(s.body, ctx.nodeText).some(({ any, holds }) => any.every((n) => trusts(s, n, holds))) ||
+      // _checkCanCall(msg.sender, msg.data)
+      collect(s.body, (n) => n.nodeType === 'ExpressionStatement' && n.expression?.nodeType === 'FunctionCall').some(
+        ({ expression: c }) =>
+          /^_?(check|enforce|require|only|assert)/i.test(calleeName(c)) &&
+          TRUSTED.test(calleeName(c)) &&
+          !fromCaller(c) &&
+          (c.arguments ?? []).some((x: Node) => ONLY_SENDER.test(resolved(ctx, s, x))),
+      ),
+  );
 }
 
 /**
  * True when nothing on the way can stop a stranger. A branch on msg.sender stops nobody, and neither does a
  * whitelist that a flag turns off. `msg.sender == tx.origin` and isContract() keep contracts out, not people.
  */
-function openToAnyone(ctx: VaultCtx, scopes: Scope[]): boolean {
+export function openToAnyone(ctx: Reading, scopes: Scope[]): boolean {
+  if (trustedOnly(ctx, scopes)) return false;
   const DECIDES = /role|auth|allowed|canCall|operator|keeper|owner|admin|govern|whitelist|permission|manager|strategist/i;
   for (const s of scopes) {
     const sender = (n: Node | undefined) => !!n && SENDER.test(resolved(ctx, s, n));
@@ -369,7 +472,7 @@ function openToAnyone(ctx: VaultCtx, scopes: Scope[]): boolean {
         (DECIDES.test(calleeName(n)) && (n.arguments ?? []).some(sender)) || (!n.arguments?.length && !!target?.body && SENDER.test(ctx.nodeText(target.body)))
       );
     };
-    if (gates(s.body).some((any) => any.every(asks))) return false;
+    if (gates(s.body, ctx.nodeText).some((any) => any.every(asks))) return false;
     for (const st of collect(s.body, (n) => n.nodeType === 'ExpressionStatement' && n.expression?.nodeType === 'FunctionCall')) {
       const c = st.expression as Node;
       if (/check|enforce|require|only|assert/i.test(calleeName(c)) && DECIDES.test(calleeName(c)) && (c.arguments ?? []).some(sender)) return false;
@@ -382,9 +485,10 @@ function openToAnyone(ctx: VaultCtx, scopes: Scope[]): boolean {
 
 const TRADES = /^(swap\w*|exchange(_underlying|_multiple)?|add_liquidity|addLiquidity\w*|remove_liquidity\w*|removeLiquidity\w*|exactInput\w*)$/;
 /** What a pool says something is worth right now. One large trade changes the answer, and a second one changes it back. */
-const SPOT =
+export const SPOT =
   /^(get_dy(_underlying)?|calc_withdraw_one_coin|calc_token_amount|getReserves|slot0|getAmountsOut|getAmountOut|quoteExactInput\w*|getSpotPrice\w*|spotPrice)$/;
-const VALUE = [
+/** Functions that say what a vault, a strategy or a share is worth. */
+export const VALUE = [
   ...NAV,
   'investedUnderlyingBalance',
   'underlyingBalanceWithInvestment',
@@ -394,6 +498,8 @@ const VALUE = [
   'getPricePerFullShare',
   'convertToAssets',
   'getTvl',
+  'assetPrice',
+  'lpPrice',
 ];
 
 const outward = (c: Node) => /^contract /.test(typeOf(calleeOf(c)?.expression));
@@ -418,7 +524,18 @@ function openDoors(ctx: VaultCtx) {
       const open = openToAnyone(ctx, scopes);
       if (vault) unburned(ctx, fn, scopes);
       if (open && vault) callerData(ctx, fn, scopes);
-      if (open) noMinimum(ctx, fn, scopes);
+      const traded = open && noMinimum(ctx, fn, scopes);
+      // Also behind a router: the money is that of the account it names.
+      if (
+        !traded &&
+        (open || params(fn).some((p) => typeOf(p) === 'address' && /account|user|owner|holder|receiver|recipient|depositor|borrower/i.test(p.name)))
+      )
+        zeroMinimum(ctx, fn, scopes);
+      if (vault) lateBurn(ctx, fn, scopes);
+      if (vault && open) paidFirst(ctx, fn, scopes);
+      // Also for staking contracts whose way out has a name of its own (TokenVault calls it resolve).
+      if (open) lateYield(ctx, fn, scopes);
+      signedInPart(ctx, fn, scopes);
     }
   spotValue(ctx);
 }
@@ -465,7 +582,7 @@ function unburned(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
 
 /** The caller hands over the bytes of a call, and the vault makes that call itself, with its own tokens and approvals (sBOLD, November 2026: $3.43M). */
 function callerData(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
-  if (/^(multicall|aggregate|batch)$/i.test(fn.name)) return;
+  if (/^(multicall|aggregate|batch)$/i.test(fn.name) || borrowed(ctx, scopes)) return;
   const holdsBytes = (t: Node | undefined): boolean => {
     if (!t) return false;
     if (t.nodeType === 'ArrayTypeName') return holdsBytes(t.baseType);
@@ -494,6 +611,37 @@ function callerData(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
     }
 }
 
+/**
+ * True for code that runs only by delegatecall, in the caller's own proxy: `require(address(this) != self)`,
+ * in a contract that keeps nothing itself. A vault behind a proxy has the same check (OpenZeppelin's
+ * onlyProxy), but there the proxy is the vault.
+ */
+function borrowed(ctx: VaultCtx, scopes: Scope[]): boolean {
+  const vars = ctx.bases.flatMap((b) => (b.nodes as Node[]).filter((n) => n.nodeType === 'VariableDeclaration' && n.stateVariable));
+  if (vars.some((v) => !v.constant && v.mutability !== 'immutable')) return false;
+  if (ctx.bases.some((b) => (b.nodes as Node[]).some((n) => /^(proxiableUUID|_?initialize\w*|initializer)$/.test(n.name ?? '')))) return false;
+  const itself = (n: Node | undefined) => {
+    const v = vars.find((x) => x.id === n?.referencedDeclaration && !x.constant);
+    if (!v) return false;
+    const set = v.value
+      ? [v.value]
+      : ctx.bases.flatMap((b) => collect(b, (x) => x.nodeType === 'Assignment' && x.leftHandSide?.referencedDeclaration === v.id)).map((a) => a.rightHandSide);
+    return set.length === 1 && THIS.test(strip(ctx.nodeText(set[0])));
+  };
+  const differs = (n: Node, holds: boolean): boolean =>
+    n.nodeType === 'UnaryOperation' && n.operator === '!'
+      ? differs(n.subExpression, !holds)
+      : n.nodeType === 'TupleExpression' && n.components?.length === 1
+        ? differs(n.components[0], holds)
+        : n.nodeType === 'BinaryOperation' &&
+          n.operator === (holds ? '!=' : '==') &&
+          [
+            [n.leftExpression, n.rightExpression],
+            [n.rightExpression, n.leftExpression],
+          ].some(([a, b]) => THIS.test(strip(ctx.nodeText(a))) && itself(b));
+  return scopes.some((s) => conditions(s.body, ctx.nodeText).some(({ any, holds }) => any.every((n) => differs(n, holds))));
+}
+
 /** True when what a trade returned, or a quote taken for it, is measured against something. */
 function compared(s: Scope, trade: Node): boolean {
   const from = new Set<number>();
@@ -508,7 +656,7 @@ function compared(s: Scope, trade: Node): boolean {
 }
 
 /** Anyone can make it trade, and it takes whatever it gets (MooCAKE, November 2022; Dyson, June 2024). */
-function noMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
+function noMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]): boolean {
   const tiny = (s: Scope, n: Node | undefined) => !!n && /^(0|1)$/.test(strip(resolved(ctx, s, n)));
   for (const s of scopes)
     for (const c of calls(s.body)) {
@@ -551,28 +699,149 @@ function noMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
         s.of,
         `Anyone can call ${fn.name}(), and this trade accepts any price. Moving the pool first and back afterwards takes the difference from the vault.`,
       );
-      return;
+      return true;
     }
+  return false;
 }
 
-/** The value of a share is read from a pool's state at this very moment (Harvest, October 2020). */
-function spotValue(ctx: VaultCtx) {
-  for (const name of VALUE) {
-    const fn = effective(ctx.bases, name);
-    if (!fn || !isPublic(fn) || !/^uint/.test(typeOf(fn.returnParameters?.parameters?.[0]))) continue;
-    const scopes = paths(ctx, fn);
-    for (const s of scopes) {
-      const c = calls(s.body).find((x) => SPOT.test(calleeName(x)) && outward(x));
-      if (!c || !ctx.own(s.of)) continue;
+/** The name of a least amount to receive: minOut, amountOutMin, _minTokenOut, min_dy. Not mintAmount. */
+const isLeast = (n: string) =>
+  /(^|_)min(?![tu])|Min(?![tu])/.test(n) &&
+  /out|receiv|return|amount|share|asset|token|dy|lp/i.test(n) &&
+  !/time|tick|deposit|price|ratio|delay|amountIn/i.test(n);
+
+/**
+ * A literal 0 where the code it calls asks for the least it may receive, and nothing on the way back looks
+ * at what came in. The zero hides the question from whoever loses by it (found in the audits of Notional
+ * Exponent, H-11, and LoopFi, M-04).
+ */
+function zeroMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
+  for (const s of scopes) {
+    if (!ctx.own(s.of)) continue;
+    for (const c of collect(s.body, (n) => n.nodeType === 'FunctionCall' && n.kind !== 'typeConversion')) {
+      const d = ctx.byId.get(calleeOf(c)?.referencedDeclaration);
+      const struct = c.kind === 'structConstructorCall' && d?.nodeType === 'StructDefinition';
+      if (!struct && (!outward(c) || d?.nodeType !== 'FunctionDefinition' || ['view', 'pure'].includes(d.stateMutability))) continue;
+      const names: string[] = struct
+        ? c.names?.length
+          ? c.names
+          : d.members.map((m: Node) => m.name)
+        : c.names?.length
+          ? c.names
+          : params(d!).map((p) => p.name);
+      const zero = ((c.arguments ?? []) as Node[]).find((a, i) => isLeast(names[i] ?? '') && a.nodeType === 'Literal' && a.value === '0');
+      if (!zero || measured(ctx, s, c, scopes)) continue;
       ctx.report(
-        '4626-SPOT',
-        c,
+        '4626-SLIPPAGE',
+        zero,
         s.of,
-        `${fn.name}() takes ${calleeName(c)}() from a pool as it is right now. A large trade moves it, and with it the price of a share, for as long as one transaction needs.`,
+        `${fn.name}() accepts whatever comes back here: ${names[c.arguments.indexOf(zero)]} is a fixed 0, and nothing checks the amount later. If this goes through a pool, the caller can be left with almost nothing.`,
       );
       return;
     }
   }
+}
+
+/** True when what came back is held against something, here or in a function this one returns to. */
+function measured(ctx: VaultCtx, scope: Scope, what: Node, scopes: Scope[]): boolean {
+  let at = what;
+  for (let s: Scope | undefined = scope; s; ) {
+    // Everything that is worked out from it, by assignment.
+    const from = new Set<number>();
+    const has = (n: Node | undefined | null) => !!n && (collect(n, (x) => x === at).length > 0 || [...referencedIds(n)].some((id) => from.has(id)));
+    for (let size = -1; size !== from.size; ) {
+      size = from.size;
+      for (const d of collect(s.body, (n) => n.nodeType === 'VariableDeclarationStatement'))
+        if (has(d.initialValue)) for (const v of d.declarations ?? []) if (v) from.add(v.id);
+      for (const a of collect(s.body, (n) => n.nodeType === 'Assignment'))
+        if (has(a.rightHandSide)) for (const id of referencedIds(a.leftHandSide)) from.add(id);
+    }
+    if (
+      collect(s.body, (n) => n.nodeType === 'BinaryOperation' && ['<', '<=', '>', '>='].includes(n.operator)).some(
+        (n) => has(n) && !/^int_const 0$/.test(typeOf(n.rightExpression)),
+      )
+    )
+      return true;
+    if (calls(s.body).some((c) => /slipp|check|enforce|require\w|min(imum)?(out|amount|received)/i.test(calleeName(c)) && (c.arguments ?? []).some(has)))
+      return true;
+    if (!s.from) break;
+    at = s.from.call;
+    s = s.from.scope;
+  }
+  // The amount can also be measured by the balance: `require(token.balanceOf(this) - before >= minOut)`.
+  return scopes.some((s) =>
+    collect(s.body, (n) => n.nodeType === 'BinaryOperation' && ['<', '<=', '>', '>='].includes(n.operator)).some((n) =>
+      [n.leftExpression, n.rightExpression].some(
+        (x: Node) => /min|slipp|least|expected/i.test(ctx.nodeText(x)) && !/time|minut|deposit|delay/i.test(ctx.nodeText(x)),
+      ),
+    ),
+  );
+}
+
+/**
+ * The value of a share is read from a pool's state at this very moment (Harvest, October 2020), by the
+ * vault or by a contract it asks (Zunami, August 2023: three contracts away).
+ */
+function spotValue(ctx: VaultCtx) {
+  for (const name of VALUE) {
+    const fn = effective(ctx.bases, name);
+    if (!fn || !isPublic(fn) || !/^uint/.test(typeOf(fn.returnParameters?.parameters?.[0]))) continue;
+    const hits: Array<{ scope: Scope; call: Node }> = [];
+    // What a pool does to answer is its own business.
+    for (const scope of expand(fn, ctx.byId, ctx.nodeText, ctx.bases, { links: ctx.links, self: ctx.self }))
+      for (const call of calls(scope.body)) if (SPOT.test(calleeName(call)) && outward(call) && !throughPool(scope)) hits.push({ scope, call });
+    const here = hits.find((h) => h.scope.hops === 0 && ctx.own(h.scope.of));
+    if (here) {
+      ctx.report(
+        '4626-SPOT',
+        here.call,
+        here.scope.of,
+        `${fn.name}() takes ${calleeName(here.call)}() from a pool as it is right now. A large trade moves it, and with it the price of a share, for as long as one transaction needs.`,
+      );
+      return;
+    }
+    const away = hits.filter((h) => h.scope.hops > 0);
+    if (!away.length) continue;
+    // Shown where the vault asks; the way from there is part of the finding.
+    const routes = away.map((h) => ({ ...h, steps: route(ctx, h.scope, h.call), at: leaving(h.scope) }));
+    const { at, steps, call } = routes[0];
+    if (!at || !ctx.own(at.scope.of)) continue;
+    const others = [...new Set(routes.map((r) => r.steps.at(-1)!.contract))].slice(1);
+    ctx.report(
+      '4626-SPOT',
+      at.call,
+      at.scope.of,
+      `${fn.name}() asks ${steps
+        .slice(1)
+        .map((x) => `${x.contract}.${x.function}()`)
+        .join(
+          ', which asks ',
+        )}, and that takes ${calleeName(call)}() from a pool as it is right now. A large trade moves it, and with it the price of a share, for as long as one transaction needs.${others.length ? ` The same goes for ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}.` : ''}`,
+      undefined,
+      // Several routes start with the same steps.
+      [...new Map(routes.flatMap((r) => r.steps.slice(1)).map((x) => [`${x.address}${x.file}:${x.line}`, x])).values()],
+    );
+    return;
+  }
+}
+
+const throughPool = (s: Scope): boolean => !!s.from && (SPOT.test(calleeName(s.from.call)) || throughPool(s.from.scope));
+/** The call with which the vault itself leaves for another contract. */
+const leaving = (s: Scope): Scope['from'] => (s.hops === 1 && s.from?.scope.hops === 0 ? s.from : s.from && leaving(s.from.scope));
+
+/** The contracts from the vault to a call, each with the line that leads on. */
+function route(ctx: VaultCtx, scope: Scope, call: Node): Step[] {
+  const steps: Step[] = [];
+  let [s, c]: [Scope | undefined, Node] = [scope, call];
+  while (s) {
+    // Inside one contract the entry point has the name others know; the line is where it goes on.
+    let entry: Scope = s;
+    while (entry.from && entry.from.scope.hops === entry.hops) entry = entry.from.scope;
+    steps.unshift({ contract: s.bases[0]?.name ?? '', address: s.self, function: entry.of.name, ...ctx.where(c) });
+    if (!entry.from) break;
+    [s, c] = [entry.from.scope, entry.from.call];
+  }
+  return steps;
 }
 
 // ---------- prices that round to zero ----------

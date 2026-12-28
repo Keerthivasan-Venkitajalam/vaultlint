@@ -5,6 +5,9 @@ export const WORDS = {
   '4626-UNBURNED': 'pays for your shares and lets you keep them.',
   '4626-CALLDATA': 'the caller writes the order, the vault signs it.',
   '4626-SPOT': 'one big trade moves this number.',
+  '4626-LATE-BURN': 'pays first, counts your shares later.',
+  '4626-SIGNED': 'only half of this order is signed.',
+  '4626-LATE-YIELD': 'new shares get paid for time before them.',
   '4626-SLIPPAGE': 'takes whatever price it is given.',
   '4626-NAV': 'anyone can send some in and lift the price.',
   '4626-DONATION': 'a stray transfer moves the share price.',
@@ -28,6 +31,17 @@ export const WORDS = {
   REENTRANCY: 'pays first, writes it down later.',
 };
 
+// What the chain can say about a vault, in the same voice.
+export const SETTINGS = {
+  'FIRST-DEPOSIT': 'the first depositor can be robbed.',
+  MARKET: 'it is pointed at the wrong market.',
+  ORACLE: 'this price has gone stale.',
+  LAYOUT: 'the upgrade moved the shelves.',
+  OWNER: 'who holds the key.',
+  UPGRADE: 'who can swap the code.',
+  PAUSED: 'it is paused.',
+};
+
 export const GROUPS = [
   [
     'vaults that hold one asset',
@@ -37,12 +51,15 @@ export const GROUPS = [
       '4626-UNPAID',
       '4626-UNBURNED',
       '4626-CALLDATA',
+      '4626-SIGNED',
+      '4626-LATE-BURN',
       '4626-NAV',
       '4626-DONATION',
       '4626-SPOT',
       '4626-ORACLE',
       '4626-INVERTED',
       '4626-SLIPPAGE',
+      '4626-LATE-YIELD',
       '4626-OFFSET',
       '4626-ROUNDING',
     ],
@@ -70,6 +87,8 @@ export const GRAVE = {
   critical: ['4626-AUTH', '4626-UNPAID', '4626-UNBURNED', '7540-AUTH', '7984-SILENT', 'FHE-DECRYPT-UNVERIFIED'],
   high: [
     '4626-CALLDATA',
+    '4626-SIGNED',
+    '4626-LATE-BURN',
     '4626-SPOT',
     '4626-NAV',
     '4626-DONATION',
