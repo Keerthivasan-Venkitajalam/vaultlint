@@ -1,18 +1,56 @@
 import { RULES, type Finding } from './detectors';
+import { explainMarkdown } from './explain';
 
 const SECURITY_SEVERITY = { critical: '9.5', high: '8.0', medium: '5.5', low: '3.0' };
 const SARIF_LEVEL = { critical: 'error', high: 'error', medium: 'warning', low: 'note' } as const;
 
-export function toText(findings: Finding[]): string {
+const COLOR = { critical: '1;31', high: '31', medium: '33', low: '36' };
+const ORDER = ['critical', 'high', 'medium', 'low'] as const;
+const place = (f: Finding) => `${f.contract}${f.function ? `.${f.function}` : ''}`;
+const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+export interface TextOptions {
+  /** Source text per file, to show the line that is meant. */
+  sources?: Record<string, string>;
+  color?: boolean;
+}
+
+export function toText(findings: Finding[], { sources = {}, color = false }: TextOptions = {}): string {
+  const paint = (code: string, s: string) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
   if (!findings.length) return 'No findings.\n';
-  const lines = findings.map(
-    (f) =>
-      `${f.severity.toUpperCase().padEnd(8)} ${f.rule}\n         ${f.file}:${f.line}  ${f.contract}${f.function ? `.${f.function}` : ''}\n         ${f.message}${
-        f.fix ? `\n         fix: ${f.fix.description} (vaultlint audit --fix applies it)` : ''
-      }`,
-  );
-  const counts = (['critical', 'high', 'medium', 'low'] as const).map((s) => `${findings.filter((f) => f.severity === s).length} ${s}`).join(', ');
-  return `${lines.join('\n\n')}\n\n${findings.length} findings (${counts})\n`;
+  const blocks = findings.map((f) => {
+    const line = sources[f.file]
+      ?.split(/\r?\n/)
+      [f.line - 1]?.replace(/\p{Cc}+/gu, ' ')
+      .trim();
+    return [
+      `${paint(COLOR[f.severity], f.severity.toUpperCase().padEnd(8))} ${paint('1', f.rule)}`,
+      `         ${f.file}:${f.line}  ${place(f)}`,
+      ...(line ? [paint('2', `         > ${line.length > 140 ? `${line.slice(0, 139)}…` : line}`)] : []),
+      `         ${f.message}`,
+      ...(f.fix ? [`         fix: ${f.fix.description} (vaultlint audit --fix applies it)`] : []),
+    ].join('\n');
+  });
+  const counts = ORDER.map((s) => `${findings.filter((f) => f.severity === s).length} ${s}`).join(', ');
+  return `${blocks.join('\n\n')}\n\n${plural(findings.length, 'finding')} (${counts})\n`;
+}
+
+/** One line per finding, in the shape compilers use: for editors' problem lists, and for grep. */
+export const toCompact = (findings: Finding[]): string =>
+  findings.map((f) => `${f.file}:${f.line}: ${f.severity}: ${f.rule}: ${f.message.replace(/\s+/g, ' ')}\n`).join('');
+
+/** GitHub's workflow commands: notes on the lines of a pull request, without any extra permission. */
+export function toGithub(findings: Finding[]): string {
+  const value = (s: string) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  const property = (s: string) => value(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
+  const LEVEL = { critical: 'error', high: 'error', medium: 'warning', low: 'notice' };
+  const help = new Map(RULES.map((r) => [r.id, r.help]));
+  return findings
+    .map(
+      (f) =>
+        `::${LEVEL[f.severity]} file=${property(f.file)},line=${f.line},title=${property(`${f.rule} (${f.severity})`)}::${value(`${f.message}\n\n${help.get(f.rule) ?? ''}`.trim())}\n`,
+    )
+    .join('');
 }
 
 const md = (s: string) => s.replace(/[|\\`*_<>[\]]/g, (c) => `\\${c}`);
@@ -42,12 +80,12 @@ export function toMarkdown(findings: Finding[], files: string[]): string {
   ].join('\n');
 }
 
-export function toJson(findings: Finding[]): string {
-  return JSON.stringify({ findings }, null, 2);
+export function toJson(findings: Finding[], notChecked: Array<{ files: string[]; message: string }> = []): string {
+  return JSON.stringify({ findings, notChecked }, null, 2);
 }
 
 /** SARIF 2.1.0, for GitHub code scanning and IDEs. */
-export function toSarif(findings: Finding[], toolVersion = '0.1.0'): string {
+export function toSarif(findings: Array<Finding & { id?: string }>, toolVersion = '0.1.0'): string {
   const used = new Set(findings.map((f) => f.rule));
   return JSON.stringify(
     {
@@ -64,7 +102,8 @@ export function toSarif(findings: Finding[], toolVersion = '0.1.0'): string {
                 id: r.id,
                 shortDescription: { text: r.title },
                 fullDescription: { text: r.help },
-                help: { text: r.help },
+                helpUri: 'https://github.com/Keerthivasan-Venkitajalam/vaultlint#rules',
+                help: { text: r.help, markdown: explainMarkdown(r.id) },
                 defaultConfiguration: { level: SARIF_LEVEL[r.severity] },
                 properties: { tags: ['security', 'solidity'], 'security-severity': SECURITY_SEVERITY[r.severity] },
               })),
@@ -74,6 +113,8 @@ export function toSarif(findings: Finding[], toolVersion = '0.1.0'): string {
             ruleId: f.rule,
             level: SARIF_LEVEL[f.severity],
             message: { text: f.message },
+            // Keeps an alert the same alert when code above it moves.
+            ...(f.id ? { partialFingerprints: { 'vaultlint/v1': f.id } } : {}),
             locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, region: { startLine: f.line } } }],
             ...(f.fix
               ? {
