@@ -23,6 +23,7 @@ const FILES = [
   'fixtures/ConfidentialTokenVaults.sol',
   'fixtures/VaultOracles.sol',
   'fixtures/HackedPatterns.sol',
+  'fixtures/HackedAcross.sol',
 ];
 let result: CompileResult;
 let findings: Finding[];
@@ -132,6 +133,19 @@ describe('detectors', () => {
       'medium 4626-SLIPPAGE HarvestFlawed.harvest:359',
       'medium 4626-SLIPPAGE HarvestFlawed.compound:363',
     ]);
+  });
+
+  it('follow a value into the contracts it comes from, and see what happens in which order', () => {
+    const got = findings.filter((f) => f.file === 'fixtures/HackedAcross.sol');
+    expect(got.map((f) => `${f.severity} ${key(f)}:${f.line}`)).toEqual([
+      'high 4626-SPOT AskingVaultFlawed.totalAssets:70',
+      'high 4626-LATE-BURN EtherVaultFlawed.withdraw:134',
+      'high 4626-SIGNED SignedVaultFlawed._hash:251',
+      'medium 4626-LATE-YIELD DripBase._drip:170',
+    ]);
+    // `converter` is only an address: that it is a SpotConverter follows from `new SpotConverter(…)`.
+    expect(got[0].path?.map((p) => `${p.contract}.${p.function}:${p.line}`)).toEqual(['CurveStrategy.value:54', 'SpotConverter.toUnderlying:34']);
+    expect(got[2].message).toContain('covers Swap.data but not router, amount, from');
   });
 
   it('report nothing for the fixed vaults', () => {

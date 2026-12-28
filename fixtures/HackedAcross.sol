@@ -237,7 +237,7 @@ abstract contract SignedBase is ERC20("Signed", "SGN") {
         used[order.nonce] = true;
         for (uint256 i; i < order.swaps.length; ++i) {
             Swap calldata swap = order.swaps[i];
-            IERC20(swap.from).approve(swap.router, swap.amount);
+            require(IERC20(swap.from).approve(swap.router, swap.amount), "approve");
             (bool ok, ) = swap.router.call(swap.data);
             require(ok, "swap");
         }

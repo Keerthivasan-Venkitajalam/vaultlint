@@ -449,10 +449,9 @@ function openDoors(ctx: VaultCtx) {
       if (vault) unburned(ctx, fn, scopes);
       if (open && vault) callerData(ctx, fn, scopes);
       if (open) noMinimum(ctx, fn, scopes);
-      if (vault) {
-        lateBurn(ctx, fn, scopes);
-        if (open) lateYield(ctx, fn, scopes);
-      }
+      if (vault) lateBurn(ctx, fn, scopes);
+      // Also for staking contracts whose way out has a name of its own (TokenVault calls it resolve).
+      if (open) lateYield(ctx, fn, scopes);
       signedInPart(ctx, fn, scopes);
     }
   spotValue(ctx);
@@ -630,7 +629,8 @@ function spotValue(ctx: VaultCtx) {
           ', which asks ',
         )}, and that takes ${calleeName(call)}() from a pool as it is right now. A large trade moves it, and with it the price of a share, for as long as one transaction needs.${others.length ? ` The same goes for ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}.` : ''}`,
       undefined,
-      routes.flatMap((r) => r.steps.slice(1)),
+      // Several routes start with the same steps.
+      [...new Map(routes.flatMap((r) => r.steps.slice(1)).map((x) => [`${x.address}${x.file}:${x.line}`, x])).values()],
     );
     return;
   }
