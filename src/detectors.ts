@@ -1,8 +1,9 @@
 import { collect, isEncrypted, offsetOf, referencedIds, rootDeclaration, text, typeOf, walk, type Node } from './ast';
 import { lineOf, type CompileResult, type CompiledSource } from './compile-core';
 import type { Fix } from './fixes';
-import { checkInvertedPrice, checkVault } from './vaults';
-import { bound, calls, expand, isPublic, params, refersTo, type Scope } from './scope';
+import { linksFromSource } from './links';
+import { checkInvertedPrice, checkVault, type Step } from './vaults';
+import { bound, calls, expand, isPublic, params, refersTo, type Links, type Scope } from './scope';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -24,6 +25,8 @@ export interface Finding {
   function?: string;
   /** A suggested patch, where the repair is mechanical (see fixes.ts). */
   fix?: Fix;
+  /** The contracts between the vault and the mistake, when it is in another one. */
+  path?: Step[];
 }
 
 export const RULES: Rule[] = [
@@ -130,6 +133,24 @@ export const RULES: Rule[] = [
     help: 'get_dy, calc_withdraw_one_coin, getReserves, slot0 and their like answer for this very moment, and a flash loan decides what that is. Value positions with an independent price and compare it with the pool, or use a time-weighted one.',
   },
   {
+    id: '4626-LATE-BURN',
+    severity: 'high',
+    title: 'Counts the shares after the money is gone',
+    help: 'Burn the shares before anything leaves the vault, and burn the number that was paid for. Reading the balance again after an Ether transfer, or after a call that makes one, lets the receiver move the shares away first. A reentrancy guard on withdraw() does not cover transfer().',
+  },
+  {
+    id: '4626-SIGNED',
+    severity: 'high',
+    title: 'The signature leaves out part of what it allows',
+    help: 'Hash every field the function acts on: the target, the tokens, the amounts and the receiver, not only the call data. abi.encode of the whole struct (or the EIP-712 hash of each nested struct) cannot forget one.',
+  },
+  {
+    id: '4626-LATE-YIELD',
+    severity: 'medium',
+    title: 'New shares are paid for time before they existed',
+    help: 'Bring the reward per share up to date first, then add the new shares. In the other order a deposit takes part in everything that built up since the last update, and can leave in the same transaction.',
+  },
+  {
     id: '4626-SLIPPAGE',
     severity: 'medium',
     title: 'Anyone can make it trade at any price',
@@ -218,6 +239,10 @@ export interface AuditOptions {
   skip?: (contract: string) => boolean;
   /** The contract that was deployed, when that is known. Rules about a whole vault then leave out its older bases. */
   main?: string;
+  /** Where calls to other contracts go, as read from the chain (see follow.ts). */
+  links?: Links;
+  /** Where the contract is deployed. */
+  self?: string;
 }
 
 /** Runs every detector over the contracts defined in `targetFiles`. */
@@ -306,6 +331,17 @@ export function audit(result: CompileResult, targetFiles: string[], options: Aud
       ? collect(result.sources[f].ast, (n) => n.nodeType === 'ContractDefinition' && n.contractKind === 'contract' && !options.skip?.(n.name))
       : [],
   );
+  const own = (n: Node) => {
+    const s = sourceOf(n);
+    const holder = byId.get(n.scope);
+    return !!s && isTarget.has(s.path) && !(holder?.nodeType === 'ContractDefinition' && options.skip?.(holder.name));
+  };
+  const written = linksFromSource(byId, (n) => isTarget.has(sourceOf(n)?.path ?? '') && !options.skip?.(n.name));
+  // What the chain says goes first. Where it only gives an address without a source, the source at hand may still say whose it is.
+  const links: Links = (c) => {
+    const read = options.links?.(c) ?? [];
+    return read.some((t) => t.fn) ? read : written(c);
+  };
   const inherited = new Set(candidates.flatMap((c) => (c.linearizedBaseContracts as number[]).slice(1)));
   const reported = new Set<string>();
   for (const contract of candidates.filter((c) => !inherited.has(c.id) || (options.main ? c.name === options.main : !c.abstract))) {
@@ -315,12 +351,15 @@ export function audit(result: CompileResult, targetFiles: string[], options: Aud
       bases,
       byId,
       nodeText,
-      own: (n) => {
-        const s = sourceOf(n);
-        const holder = byId.get(n.scope);
-        return !!s && isTarget.has(s.path) && !(holder?.nodeType === 'ContractDefinition' && options.skip?.(holder.name));
+      own,
+      links,
+      self: options.self,
+      where: (n) => {
+        const s = sourceOf(n)!;
+        const line = lineOf(s, n.src);
+        return { file: s.path, line, code: s.content.split('\n')[line - 1].trim() };
       },
-      report: (rule, at, fn, message, severity) => {
+      report: (rule, at, fn, message, severity, path) => {
         const s = sourceOf(at)!;
         const key = `${rule}|${at.src}`;
         if (reported.has(key)) return;
@@ -335,6 +374,7 @@ export function audit(result: CompileResult, targetFiles: string[], options: Aud
           line: lineOf(s, at.src),
           contract: holder?.name ?? contract.name,
           function: fn?.name || fn?.kind,
+          ...(path && { path }),
         });
       },
     });

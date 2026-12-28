@@ -12,6 +12,10 @@ export interface Case {
   /** Verified on Sourcify. */
   address?: string;
   chain?: number;
+  /** The proxy in front of it, when `address` is an implementation that has been replaced since. */
+  at?: string;
+  /** The last block before the attack; for a live vault, the block it was read at. */
+  block?: number;
   /** Or a public repository, at the last commit before the attack. */
   repo?: string;
   commit?: string;
@@ -32,7 +36,7 @@ export interface Outcome {
   findings: Array<Finding & { code: string }>;
 }
 
-const CACHE = 'build/backtest';
+export const CACHE = 'build/backtest';
 
 /** A file and everything it imports, from GitHub at a commit; packages from unpkg at a version. */
 async function fromRepo(c: Case): Promise<Deployed> {

@@ -2,7 +2,8 @@
 // libraries are taken together. Each one is a mistake that has emptied a real vault (see backtest/).
 import type { Severity } from './detectors';
 import { collect, referencedIds, rootDeclaration, typeOf, walk, type Node } from './ast';
-import { bound, calleeName, calleeOf, calls, effective, expand, isPublic, params, refersTo, type Scope } from './scope';
+import { lateBurn, lateYield, signedInPart } from './order';
+import { bound, calleeName, calleeOf, calls, effective, expand, isPublic, params, refersTo, type Links, type Scope } from './scope';
 
 export interface VaultCtx {
   contract: Node;
@@ -12,7 +13,25 @@ export interface VaultCtx {
   nodeText: (n: Node) => string;
   /** True for code in the audited files (not in a library they import). */
   own: (n: Node) => boolean;
-  report: (rule: string, at: Node, fn?: Node, message?: string, severity?: Severity) => void;
+  report: (rule: string, at: Node, fn?: Node, message?: string, severity?: Severity, path?: Step[]) => void;
+  /** Where calls to other contracts go, as far as that is known. */
+  links: Links;
+  /** Where the contract is deployed, if it is. */
+  self?: string;
+  /** File, line and text of a node, for a finding that crosses contracts. */
+  where: (n: Node) => { file: string; line: number; code: string };
+}
+
+type Reading = Pick<VaultCtx, 'byId' | 'nodeText'>;
+
+/** One contract on the way from the vault to the mistake. */
+export interface Step {
+  contract: string;
+  address?: string;
+  function: string;
+  file: string;
+  line: number;
+  code: string;
 }
 
 const THIS = /^(payable\()?(address\()?this\)?\)?$/;
@@ -32,7 +51,7 @@ const paths = (ctx: VaultCtx, fn: Node) => expand(fn, ctx.byId, ctx.nodeText, ct
  * What an expression stands for, through locals and helper parameters that only rename it:
  * `address bold = asset();` then `IERC20(bold)` is `asset()`, `address sender = msg.sender;` is `msg.sender`.
  */
-function resolved(ctx: VaultCtx, scope: Scope, n: Node, depth = 0): string {
+export function resolved(ctx: Reading, scope: Scope, n: Node, depth = 0): string {
   const inner = n.nodeType === 'FunctionCall' && n.kind === 'typeConversion' ? (n.arguments?.[0] as Node | undefined) : undefined;
   if (inner) return resolved(ctx, scope, inner, depth);
   const t = bound(scope, ctx.nodeText(n));
@@ -48,7 +67,7 @@ function resolved(ctx: VaultCtx, scope: Scope, n: Node, depth = 0): string {
 
 // ---------- who may take shares out ----------
 
-const SENDER = /\bmsg\.sender\b|\b_msgSender\(\)|\b_?msgSender\(\)/;
+export const SENDER = /\bmsg\.sender\b|\b_msgSender\(\)|\b_?msgSender\(\)/;
 /** Functions whose job is to decide whether someone may act for someone else. */
 const AUTHORISES = /allow|auth|operator|spend|approv|permit|valid|check|can[A-Z]|only|role|sign|require|restrict|whitelist|guard/i;
 
@@ -352,7 +371,7 @@ function gates(body: Node): Node[][] {
  * True when nothing on the way can stop a stranger. A branch on msg.sender stops nobody, and neither does a
  * whitelist that a flag turns off. `msg.sender == tx.origin` and isContract() keep contracts out, not people.
  */
-function openToAnyone(ctx: VaultCtx, scopes: Scope[]): boolean {
+export function openToAnyone(ctx: Reading, scopes: Scope[]): boolean {
   const DECIDES = /role|auth|allowed|canCall|operator|keeper|owner|admin|govern|whitelist|permission|manager|strategist/i;
   for (const s of scopes) {
     const sender = (n: Node | undefined) => !!n && SENDER.test(resolved(ctx, s, n));
@@ -382,9 +401,10 @@ function openToAnyone(ctx: VaultCtx, scopes: Scope[]): boolean {
 
 const TRADES = /^(swap\w*|exchange(_underlying|_multiple)?|add_liquidity|addLiquidity\w*|remove_liquidity\w*|removeLiquidity\w*|exactInput\w*)$/;
 /** What a pool says something is worth right now. One large trade changes the answer, and a second one changes it back. */
-const SPOT =
+export const SPOT =
   /^(get_dy(_underlying)?|calc_withdraw_one_coin|calc_token_amount|getReserves|slot0|getAmountsOut|getAmountOut|quoteExactInput\w*|getSpotPrice\w*|spotPrice)$/;
-const VALUE = [
+/** Functions that say what a vault, a strategy or a share is worth. */
+export const VALUE = [
   ...NAV,
   'investedUnderlyingBalance',
   'underlyingBalanceWithInvestment',
@@ -394,6 +414,8 @@ const VALUE = [
   'getPricePerFullShare',
   'convertToAssets',
   'getTvl',
+  'assetPrice',
+  'lpPrice',
 ];
 
 const outward = (c: Node) => /^contract /.test(typeOf(calleeOf(c)?.expression));
@@ -419,6 +441,11 @@ function openDoors(ctx: VaultCtx) {
       if (vault) unburned(ctx, fn, scopes);
       if (open && vault) callerData(ctx, fn, scopes);
       if (open) noMinimum(ctx, fn, scopes);
+      if (vault) {
+        lateBurn(ctx, fn, scopes);
+        if (open) lateYield(ctx, fn, scopes);
+      }
+      signedInPart(ctx, fn, scopes);
     }
   spotValue(ctx);
 }
@@ -555,24 +582,69 @@ function noMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
     }
 }
 
-/** The value of a share is read from a pool's state at this very moment (Harvest, October 2020). */
+/**
+ * The value of a share is read from a pool's state at this very moment (Harvest, October 2020), by the
+ * vault or by a contract it asks (Zunami, August 2023: three contracts away).
+ */
 function spotValue(ctx: VaultCtx) {
   for (const name of VALUE) {
     const fn = effective(ctx.bases, name);
     if (!fn || !isPublic(fn) || !/^uint/.test(typeOf(fn.returnParameters?.parameters?.[0]))) continue;
-    const scopes = paths(ctx, fn);
-    for (const s of scopes) {
-      const c = calls(s.body).find((x) => SPOT.test(calleeName(x)) && outward(x));
-      if (!c || !ctx.own(s.of)) continue;
+    const hits: Array<{ scope: Scope; call: Node }> = [];
+    // What a pool does to answer is its own business.
+    for (const scope of expand(fn, ctx.byId, ctx.nodeText, ctx.bases, { links: ctx.links, self: ctx.self }))
+      for (const call of calls(scope.body)) if (SPOT.test(calleeName(call)) && outward(call) && !throughPool(scope)) hits.push({ scope, call });
+    const here = hits.find((h) => h.scope.hops === 0 && ctx.own(h.scope.of));
+    if (here) {
       ctx.report(
         '4626-SPOT',
-        c,
-        s.of,
-        `${fn.name}() takes ${calleeName(c)}() from a pool as it is right now. A large trade moves it, and with it the price of a share, for as long as one transaction needs.`,
+        here.call,
+        here.scope.of,
+        `${fn.name}() takes ${calleeName(here.call)}() from a pool as it is right now. A large trade moves it, and with it the price of a share, for as long as one transaction needs.`,
       );
       return;
     }
+    const away = hits.filter((h) => h.scope.hops > 0);
+    if (!away.length) continue;
+    // Shown where the vault asks; the way from there is part of the finding.
+    const routes = away.map((h) => ({ ...h, steps: route(ctx, h.scope, h.call), at: leaving(h.scope) }));
+    const { at, steps, call } = routes[0];
+    if (!at || !ctx.own(at.scope.of)) continue;
+    const others = [...new Set(routes.map((r) => r.steps.at(-1)!.contract))].slice(1);
+    ctx.report(
+      '4626-SPOT',
+      at.call,
+      at.scope.of,
+      `${fn.name}() asks ${steps
+        .slice(1)
+        .map((x) => `${x.contract}.${x.function}()`)
+        .join(
+          ', which asks ',
+        )}, and that takes ${calleeName(call)}() from a pool as it is right now. A large trade moves it, and with it the price of a share, for as long as one transaction needs.${others.length ? ` The same goes for ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}.` : ''}`,
+      undefined,
+      routes.flatMap((r) => r.steps.slice(1)),
+    );
+    return;
   }
+}
+
+const throughPool = (s: Scope): boolean => !!s.from && (SPOT.test(calleeName(s.from.call)) || throughPool(s.from.scope));
+/** The call with which the vault itself leaves for another contract. */
+const leaving = (s: Scope): Scope['from'] => (s.hops === 1 && s.from?.scope.hops === 0 ? s.from : s.from && leaving(s.from.scope));
+
+/** The contracts from the vault to a call, each with the line that leads on. */
+function route(ctx: VaultCtx, scope: Scope, call: Node): Step[] {
+  const steps: Step[] = [];
+  let [s, c]: [Scope | undefined, Node] = [scope, call];
+  while (s) {
+    // Inside one contract the entry point has the name others know; the line is where it goes on.
+    let entry: Scope = s;
+    while (entry.from && entry.from.scope.hops === entry.hops) entry = entry.from.scope;
+    steps.unshift({ contract: s.bases[0]?.name ?? '', address: s.self, function: entry.of.name, ...ctx.where(c) });
+    if (!entry.from) break;
+    [s, c] = [entry.from.scope, entry.from.call];
+  }
+  return steps;
 }
 
 // ---------- prices that round to zero ----------
