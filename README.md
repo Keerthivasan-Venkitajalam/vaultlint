@@ -160,7 +160,7 @@ One file that does not compile does not hide the others: they are checked, and t
 
 ### Deployed vaults
 
-`--address` fetches the published source of a contract from [Sourcify](https://sourcify.dev), follows a proxy to its implementation, compiles it with the exact compiler it was deployed with, and checks it. Add `--chain base`, `bsc`, `arbitrum`, … or a chain id for anything that is not on Ethereum mainnet. The [website](https://keerthivasan-venkitajalam.github.io/vaultlint/#check) checks the code in the browser, without the two steps below.
+`--address` fetches the published source of a contract from [Sourcify](https://sourcify.dev), follows a proxy to its implementation, compiles it with the exact compiler it was deployed with, and checks it. Add `--chain base`, `bsc`, `arbitrum`, … or a chain id for anything that is not on Ethereum mainnet. The [website](https://keerthivasan-venkitajalam.github.io/vaultlint/#check) does the same in the browser, with no server behind it.
 
 It then asks the chain two more things, through public endpoints that need no key:
 

@@ -7,7 +7,7 @@ vaultlint next to Slither, Aderyn and Semgrep, on the same contracts.
 | | vaultlint | Slither | Aderyn | Semgrep |
 |---|---|---|---|---|
 | Hacks that vaultlint's rules had never seen | **2 of 19** | 2 of 19 | 0 of 19 | 2 of 19 |
-| All hacks, with the rules as they are today | **15 of 28** | 2 of 28 | 0 of 28 | 2 of 28 |
+| All hacks, after its rules had learned from them | **15 of 28** | 2 of 28 | 0 of 28 | 2 of 28 |
 | Audit findings nobody had shown it, of those a linter could reach | **4 of 23** | 2 of 23 | 1 of 23 | 0 of 23 |
 | Alerts per robbed vault, high and medium | 1.6 | 10.3 | 4.2 | 1.5 |
 | Alerts per live vault, high and medium | 1.2 | 9.4 | 2.0 | 1.2 |

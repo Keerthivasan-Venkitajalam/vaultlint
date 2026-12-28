@@ -14,6 +14,7 @@ The first version on npm since 1.3.1; it includes everything listed under 1.4.0.
 - `audit --address` follows the contracts a vault gets its numbers from (strategies, price feeds, markets), through public endpoints that need no key. A finding in another contract shows the way there.
 - `audit --address` reads what a vault is set to and lists it apart from the findings, with the block and every answer it is based on: asset and market, price feeds and their age, owner and what the owner can call, upgradeability, storage moved by an upgrade.
 - `--block`, `--rpc` and `--code-only` for `audit --address`.
+- The website does the same in the browser: it follows the contracts a vault asks, and shows what it is set to with every question and answer behind it.
 - `4626-LATE-BURN` (high): pays out before it looks up how many shares are left to burn (EFVault, August 2023).
 - `4626-SIGNED` (high): a signature that covers only part of what the caller hands in (Giddy).
 - `4626-LATE-YIELD` (medium): new shares counted before the yield of the past is handed out (TokenVault).
@@ -51,6 +52,7 @@ The first version on npm since 1.3.1; it includes everything listed under 1.4.0.
 - `--fail-on` with a typo let every run pass. It is an error now, like an unknown `--format` or a `--remap` without a target.
 - `vaultlint audit src` stopped with `EISDIR`.
 - `--address` without a connection said only "fetch failed".
+- The website waited forever when the browser had half a compiler in its cache.
 
 ## [1.4.0] - 2026-12-28
 
