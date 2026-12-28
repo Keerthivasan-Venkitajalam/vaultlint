@@ -44,7 +44,7 @@
 
 <section class="check" id="check">
   <h2>hold yours up to it.</h2>
-  <p class="lede">paste the address of any vault. your browser fetches its published source, compiles it with the real solidity compiler, and prints you a note. there is no server behind this page.</p>
+  <p class="lede">paste the address of any vault. your browser fetches its published source, compiles it with the real solidity compiler, and prints you a note. then it follows the vault into the contracts it asks for numbers, and reads what it is set to today.</p>
   <form id="form" autocomplete="off">
     <label class="field"><span>address</span><input id="address" name="address" spellcheck="false" placeholder="0x" aria-label="contract address" inputmode="text"></label>
     <label class="field chain"><span>chain</span>
@@ -54,20 +54,22 @@
     <button class="press" type="submit">check</button>
   </form>
   <p class="tries" id="tries">try </p>
+  <p class="small">there is no server behind this page. your browser asks sourcify for the source and a public node for the settings, so those two see the address you look up.</p>
   <p class="status" id="status" role="status" aria-live="polite"></p>
   <div class="stage result" id="result-stage" hidden><canvas id="result" role="img" aria-label="the note printed for the contract you checked"></canvas></div>
   <ol class="found" id="found"></ol>
+  <div class="set" id="set" hidden></div>
 </section>
 
 <section class="robbed" id="robbed">
   <h2>we held it over the ones that were robbed.</h2>
-  <p class="lede">twenty-eight vault hacks since 2020, biggest first. these are the ones we could find whose source can still be read, exactly as they were deployed. it lights up the cause in fifteen. thirteen stay dark.</p>
+  <p class="lede">twenty-eight vault hacks since 2020, biggest first. these are the ones we could find whose source can still be read, exactly as they were deployed. it lights up the cause in twenty-two. six stay dark.</p>
   <div class="stage sheet" id="sheet-stage"><canvas id="sheet" role="img" aria-label="an uncut sheet of twenty-eight notes, one for each hacked vault. the table below says the same in words."></canvas></div>
   <div class="cold">
     <h3>how much of that is hindsight?</h3>
     <p>a lot, so here is the split. the first rules were written with nine of these hacks open on the desk. then we stopped, and held the lamp over nineteen it had never seen.</p>
     <p class="score"><b>2</b> of 19 <span>lit up cold: cream, and edel.</span></p>
-    <p>we read the seventeen it missed, wrote four new rules and widened an old one. now it catches eight of the nineteen, and fifteen of all twenty-eight. read the fifteen as what it knows today. read the two as how well it guesses about something new.</p>
+    <p>we read the seventeen it missed, wrote seven new rules, and taught it to follow a vault into other contracts and to read its settings. now it catches fifteen of the nineteen, and twenty-two of all twenty-eight. read the twenty-two as what it knows today. read the two as how well it guesses about something new.</p>
   </div>
   <table class="ledger">
     <caption class="skip">what happened to each vault and whether vaultlint marks the cause</caption>
@@ -86,7 +88,7 @@
 </section>
 
 <section class="rules" id="rules"><div class="room">
-  <h2>twenty-six things that glow.</h2>
+  <h2>twenty-nine things that glow.</h2>
   <div id="groups"></div>
 </div></section>
 
@@ -110,11 +112,12 @@
 <section class="limits">
   <h2>what it can’t see.</h2>
   <div class="two">
-    <p class="lede">a dark note is not a safe vault. it is a vault where none of the twenty-six mistakes on this page were found.</p>
+    <p class="lede">a dark note is not a safe vault. it is a vault where none of the twenty-nine mistakes on this page were found.</p>
     <ul>
-      <li>it reads code. stolen keys, wrong settings and a market that lies are out of its reach.</li>
+      <li>a stolen key, and a mistake nobody has made yet. it learned these from old hacks, and guessed two of nineteen new ones.</li>
+      <li>it reads what a vault is set to, not what it should have been set to. a wrong number that looks fine stays dark.</li>
       <li>it reads solidity. vyper stays dark.</li>
-      <li>it reads one contract and the ones it is made of, not the five others it talks to. four of the dark notes above went dark there.</li>
+      <li>it follows the contracts a vault asks for its numbers, as long as their source is published. where it isn’t, the trail ends, and the page says so.</li>
       <li>it is something to run before an audit. it is not one.</li>
     </ul>
   </div>

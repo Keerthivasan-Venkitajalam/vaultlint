@@ -1,5 +1,6 @@
 // The notes on the page, biggest loss first: real contracts, a few of their real lines, and what vaultlint says about them.
-// `learned` marks a hack the rules had missed until one was written after reading it.
+// `learned` marks a hack the rules had missed until one was written after reading it. `setting` marks a cause that is
+// not in the code but in what the vault was set to: its two lines are answers from the chain, at the block before the hack.
 // Everything here comes from backtest/ (run it with: npm run backtest).
 const line = (n, text, flaw) => ({ n: String(n ?? ''), text, flaw: !!flaw });
 
@@ -54,12 +55,14 @@ export const SHEET = [
     amount: '33.8m',
     unit: 'dollars',
     inks: ['#3c4148', '#5a2f73'],
-    code: [line('', 'it asked a second contract,'), line('', 'and that one asked a pool.')],
-    says: ['nothing glows here.', 'we missed this one.'],
-    verdict: 'missed',
+    code: [line(1028, 'function underlyingValueFromYCrv('), line(1029, 'IPriceConvertor(convertor)'), line('', '  .yCrvToUnderlying(…);', 1)],
+    rule: '4626-SPOT',
+    says: ['one big trade', 'moves this number.'],
+    verdict: 'caught',
+    learned: true,
     chain: 'ethereum',
     story:
-      'the vault’s worth came from a curve pool that a flash loan had just pushed. the question went through a contract in between, and vaultlint doesn’t follow it there.',
+      'the vault’s worth came from a curve pool that a flash loan had just pushed. the question went through a contract in between, and vaultlint follows it there now.',
     links: [['reconstruction', 'https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2020-10/HarvestFinance_exp.sol']],
   },
   {
@@ -70,11 +73,15 @@ export const SHEET = [
     amount: '11.6m',
     unit: 'dollars',
     inks: ['#173f6b', '#7a2f5d'],
-    code: [line('', 'one address was wrong from'), line('', 'the first day, for three years.')],
-    says: ['nothing glows here.', 'we missed this one.'],
-    verdict: 'missed',
+    code: [line('', 'token()             USDT'), line('', 'loanTokenAddress()  USDC', 1)],
+    rule: 'SETTING: MARKET',
+    says: ['a usdt vault, pointed', 'at the usdc market.'],
+    verdict: 'caught',
+    learned: true,
+    setting: true,
     chain: 'ethereum',
-    story: 'it was deployed pointing at the usdc market instead of the usdt one. nothing about the code is wrong. the setting is.',
+    story:
+      'nothing about the code is wrong. the setting is: it was deployed pointing at the usdc market instead of the usdt one. vaultlint asks both contracts and compares.',
     links: [['the block', 'https://www.theblock.co/post/226134/exploit-involving-aave-v1-and-yearn-estimated-to-be-around-10-million-peckshield']],
   },
   {
@@ -155,11 +162,14 @@ export const SHEET = [
     amount: '5.1m',
     unit: 'dollars',
     inks: ['#0f4a3c', '#a5401d'],
-    code: [line('', 'an upgrade moved the shelves,'), line('', 'and it read the wrong one.')],
-    says: ['nothing glows here.', 'we missed this one.'],
-    verdict: 'missed',
+    code: [line('', 'slot 204  was maxDeposit'), line('', 'slot 204  is assetDecimal', 1)],
+    rule: 'SETTING: LAYOUT',
+    says: ['the upgrade', 'moved the shelves.'],
+    verdict: 'caught',
+    learned: true,
+    setting: true,
     chain: 'ethereum',
-    story: 'the new version stored its numbers in a different order than the old one. you need both versions to see it.',
+    story: 'the new version stored its numbers in a different order than the old one, and read a limit as something else. vaultlint compares the two versions.',
     links: [['reconstruction', 'https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-02/EFVault_exp.sol']],
   },
   {
@@ -251,11 +261,14 @@ export const SHEET = [
     amount: '2m',
     unit: 'dollars',
     inks: ['#173f6b', '#7a2f5d'],
-    code: [line('', 'the price was read from a pool'), line('', 'three contracts away.')],
-    says: ['nothing glows here.', 'we missed this one.'],
-    verdict: 'missed',
+    code: [line(57, 'function assetPrice()'), line(58, 'return priceOracle.lpPrice();', 1)],
+    rule: '4626-SPOT',
+    says: ['three contracts on,', 'a pool sets this price.'],
+    verdict: 'caught',
+    learned: true,
     chain: 'ethereum',
-    story: 'a flash loan bent the curve pools its strategies used to count themselves. vaultlint read the token, not the strategies behind it.',
+    story:
+      'one of the strategies behind it priced its rewards with whatever sushiswap would pay that second. a flash loan bent the answer, three contracts away. vaultlint walks there.',
     links: [['reconstruction', 'https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-08/Zunami_exp.sol']],
   },
   {
@@ -266,11 +279,13 @@ export const SHEET = [
     amount: '1.3m',
     unit: 'dollars',
     inks: ['#6b2a1c', '#8a5a12'],
-    code: [line('', 'the signature covered half'), line('', 'of what was signed for.')],
-    says: ['nothing glows here.', 'we missed this one.'],
-    verdict: 'missed',
+    code: [line(430, 'dataArray = abi.encodePacked('), line('', '  dataArray, keccak256('), line('', '  auth.vaultSwaps[i].data));', 1)],
+    rule: '4626-SIGNED',
+    says: ['the data is signed. where', 'the money goes is not.'],
+    verdict: 'caught',
+    learned: true,
     chain: 'ethereum',
-    story: 'a swap needed a signature, but the signature only covered part of it. the rest could be rewritten.',
+    story: 'a swap needed a signature, but the signature only covered part of it. the token, the amount and the router could be rewritten.',
     links: [['reconstruction', 'https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2026-04/giddyvaultv3_compound_auth_exp.sol']],
   },
   {
@@ -304,7 +319,8 @@ export const SHEET = [
     says: ['nothing glows here.', 'we missed this one.'],
     verdict: 'missed',
     chain: 'base',
-    story: 'the code was fine and the settings were not: a fee tier with no pools behind it. reading the source can’t show that.',
+    story:
+      'the code was fine and a setting was not: a fee tier with no pools behind it. vaultlint can read the setting, not that it should have been another one.',
     links: [['analysis', 'https://www.darknavy.org/web3/exploits/singularity-fi-dynbaseusdcv3-oracle-share-inflation/']],
   },
   {
@@ -331,11 +347,13 @@ export const SHEET = [
     amount: '286k',
     unit: 'dollars',
     inks: ['#0f4a3c', '#a5401d'],
-    code: [line('', 'the money left before'), line('', 'the shares were counted.')],
-    says: ['nothing glows here.', 'we missed this one.'],
-    verdict: 'missed',
+    code: [line(135, 'IController(controller)'), line('', '  .withdraw(assets, receiver);'), line(140, 'shares = balanceOf(msg.sender);', 1)],
+    rule: '4626-LATE-BURN',
+    says: ['pays first,', 'counts the shares later.'],
+    verdict: 'caught',
+    learned: true,
     chain: 'ethereum',
-    story: 'it sent ether first, and the receiver used that moment to move their shares away. the sending happens in another contract.',
+    story: 'it sent ether first, and the receiver used that moment to move their shares away. the lock on withdraw() doesn’t lock transfer().',
     links: [['reconstruction', 'https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2023-08/EarningFram_exp.sol']],
   },
   {
@@ -464,11 +482,13 @@ export const SHEET = [
     amount: '3.2k',
     unit: 'dollars',
     inks: ['#5a2f73', '#a5401d'],
-    code: [line('', 'shares bought a second ago'), line('', 'already earned dividends.')],
-    says: ['nothing glows here.', 'we missed this one.'],
-    verdict: 'missed',
+    code: [line(285, '_depositTokens(msg.sender, …);'), line(288, 'distribute();', 1)],
+    rule: '4626-LATE-YIELD',
+    says: ['new shares get paid', 'for time before them.'],
+    verdict: 'caught',
+    learned: true,
     chain: 'bnb',
-    story: 'you could deposit, collect a dividend and leave in one transaction. it’s a mistake in the idea, not in a line.',
+    story: 'you could deposit, collect a dividend and leave in one transaction: the new shares were counted first, and yesterday’s yield was split after that.',
     links: [['reconstruction', 'https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2025-06/TokenVault_exp.sol']],
   },
   {
@@ -528,6 +548,7 @@ export const MARKED = [
 export const TRY = [
   ['the one that lost $399k', '0x317aA10528Ff675eF4C358ea6a5B7B5494325733', 1],
   ['the one with free shares', '0x3747484567119592ff6841df399cf679955a111a', 1],
+  ['the one pointed at the wrong market', '0x83f798e925BcD4017Eb265844FDDAbb448f1707D', 1],
   ['ethena sUSDe', '0x9D39A5DE30e57443BfF2A8307A4256c8797A3497', 1],
   ['steakhouse USDC', '0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB', 1],
 ];

@@ -369,6 +369,64 @@ form .press {
   margin: 12px 0 0;
 }
 
+.set {
+  margin: 44px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 26px;
+}
+.set h3 {
+  font:
+    500 34px / 1.1 Caslon,
+    serif;
+  margin: 0 0 6px;
+}
+.set ul {
+  list-style: none;
+  margin: 20px 0;
+  padding: 0;
+}
+.set li {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  gap: 4px 34px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.set i {
+  font:
+    italic 500 21px / 1.35 Caslon,
+    serif;
+  color: var(--soft);
+}
+.set .risk i {
+  color: var(--rust);
+}
+.set .risk p {
+  background: var(--night);
+  color: var(--glow);
+  padding: 10px 14px;
+}
+.set li p {
+  margin: 0;
+  max-width: 46em;
+  overflow-wrap: anywhere;
+}
+.set details {
+  margin-top: 6px;
+  font-size: 15.5px;
+  color: var(--soft);
+}
+.set summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.set details code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-top: 6px;
+}
+
 pre {
   overflow-x: auto;
   background: var(--sheet);
@@ -699,6 +757,9 @@ footer a {
     border-top: 1px solid var(--line);
   }
   .glow {
+    grid-template-columns: 1fr;
+  }
+  .set li {
     grid-template-columns: 1fr;
   }
   .found li {

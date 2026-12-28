@@ -19,7 +19,11 @@ export interface Live {
  * The published source of an address, and the chain it is on. Sourcify remembers one implementation
  * for a proxy; the chain knows which one runs. Without a chain the source is still worth having.
  */
-export async function fetchLive(address: string, id: number, options: ConnectOptions & { source?: typeof fetch } = {}): Promise<{ deployed: Deployed; chain?: Chain; trouble?: string }> {
+export async function fetchLive(
+  address: string,
+  id: number,
+  options: ConnectOptions & { source?: typeof fetch } = {},
+): Promise<{ deployed: Deployed; chain?: Chain; trouble?: string }> {
   const get = options.get ?? fetch;
   let chain: Chain | undefined;
   let behind: string | undefined;

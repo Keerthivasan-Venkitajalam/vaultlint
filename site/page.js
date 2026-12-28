@@ -2,7 +2,7 @@ import { CHAIN_NAMES } from './chains.js';
 import { HERO, MARKED, SHEET, STANDING, TRY, UNREADABLE } from './cases.js';
 import { sheet } from './lamp.js';
 import { printNote, printSeal, printSheet } from './note.js';
-import { GRAVE, GROUPS, WORDS } from './words.js';
+import { GRAVE, GROUPS, SETTINGS, WORDS } from './words.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -261,56 +261,54 @@ const dedent = (lines) => {
 };
 const short = (t, n = 66) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
-function hear(a) {
-  if (a.step === 'source') return status('fetching its published source…');
-  if (a.step === 'compiler')
-    return status(
-      `that is ${a.name}. waking solidity ${a.version.startsWith('0.8') || a.version.startsWith('0.9') ? '' : `${a.version} `}(a few megabytes, once)…`,
-    );
-  if (a.step === 'reading') return status(`reading ${a.files} ${a.files === 1 ? 'file' : 'files'}…`);
-  $('form').querySelector('button').disabled = false;
-  if (a.step === 'failed') return status(a.message, true);
-  const f = a.findings;
-  const best = f[0];
+/** What was said about the code, kept until the chain has answered as well. */
+let heard;
+const things = (n) => `${n} ${n === 1 ? 'thing glows' : 'things glow'}`;
+const summary = (a, wrong, asking) => {
   const took = a.ms < 1000 ? `${a.ms} milliseconds` : `${(a.ms / 1000).toFixed(1)} seconds`;
-  status(
-    f.length
-      ? `${f.length} ${f.length === 1 ? 'thing glows' : 'things glow'}. ${a.lines.toLocaleString('en')} lines, ${took}.`
-      : `nothing glows. ${a.lines.toLocaleString('en')} lines against ${a.rules} rules in ${took}. that is a good sign, not a promise.`,
+  const lines = `${a.lines.toLocaleString('en')} lines`;
+  const settings = wrong ? `${wrong === 1 ? 'one setting looks' : `${wrong} settings look`} wrong` : '';
+  const code = a.findings.length
+    ? `${[things(a.findings.length), settings].filter(Boolean).join(', and ')}. ${lines}, ${took}.`
+    : settings
+      ? `nothing in the code glows, but ${settings}. ${lines}.`
+      : `nothing glows. ${lines} against ${a.rules} rules in ${took}. that is a good sign, not a promise.`;
+  return asking ? `${code} now asking the chain what it is set to…` : code;
+};
+
+/** The note for what was found: a wrong setting, or else a line of code, or else something to read. */
+function print(a, setting) {
+  const best = a.findings[0];
+  const tail = (s) => (/^0x[0-9a-f]{40}$/i.test(s) ? `${s.slice(0, 6)}…${s.slice(-4)}` : short(s, 24));
+  // A wrong setting is what is wrong right now, so it goes first.
+  const code = setting
+    ? setting.asked.slice(0, 7).map((q, i, all) => ({ n: '', text: short(`${q.what}: ${tail(q.answer)}`), flaw: i === all.length - 1 }))
+    : best
+      ? dedent(best.around).map(([n, t]) => ({ n: String(n), text: short(t), flaw: n === best.line }))
+      : dedent(a.quiet).map(([n, t]) => ({ n: String(n), text: short(t) }));
+  const rule = setting ? `SETTING: ${setting.id}` : best?.rule;
+  const words = setting ? SETTINGS[setting.id] : best ? WORDS[best.rule] : 'nothing glows here.';
+  const loud = setting || (best && ['critical', 'high'].includes(best.severity));
+  shown.print(
+    printNote({
+      address: a.address,
+      title: a.name,
+      over: CHAIN_NAMES[chosen.chain] ?? `chain ${chosen.chain}`,
+      under: `solc ${a.compiler}, ${a.lines.toLocaleString('en')} lines`,
+      amount: String(a.findings.length),
+      unit: a.findings.length === 1 ? 'finding' : 'findings',
+      code: code.slice(0, 9),
+      rule,
+      says: words ? [words] : [],
+      micro: a.address,
+      inks: loud ? ['#0f4a3c', '#a5401d'] : ['#0f4a3c', '#1d5a86'],
+    }),
   );
-  const lines = dedent(best ? best.around : a.quiet).slice(0, 9);
-  $('result-stage').hidden = false;
-  shown ??= stage($('result-stage'), $('result'), {
-    radius: 0.36,
-    follow: phone.matches ? 1 : 0,
-    tour: [
-      [0.47, 0.5, 8],
-      [0.52, 0.66, 5],
-      [0.2, 0.5, 3],
-    ],
-  });
-  if (shown) {
-    Object.assign(shown.state, { curl: 0.12, curlAt: 0.6, zoom: phone.matches ? 2.05 : 1.02 });
-    const words = best ? WORDS[best.rule] : 'nothing glows here.';
-    shown.enter();
-    shown.print(
-      printNote({
-        address: a.address,
-        title: a.name,
-        over: CHAIN_NAMES[chosen.chain] ?? `chain ${chosen.chain}`,
-        under: `solc ${a.compiler}, ${a.lines.toLocaleString('en')} lines`,
-        amount: String(f.length),
-        unit: f.length === 1 ? 'finding' : 'findings',
-        code: lines.map(([n, t]) => ({ n: String(n), text: short(t), flaw: best && n === best.line })),
-        rule: best?.rule,
-        says: words ? [words] : [],
-        micro: a.address,
-        inks: best && ['critical', 'high'].includes(best.severity) ? ['#0f4a3c', '#a5401d'] : ['#0f4a3c', '#1d5a86'],
-      }),
-    );
-  }
+}
+
+const list = (findings) =>
   $('found').replaceChildren(
-    ...f.map((x) =>
+    ...findings.map((x) =>
       el(
         'li',
         { className: x.severity },
@@ -340,6 +338,83 @@ function hear(a) {
       ),
     ),
   );
+
+const LEVEL = { risk: 'wrong', note: 'worth knowing', ok: 'fine' };
+/** What the chain said, with every question and answer behind it. */
+function setTo({ settings, read, unread }) {
+  const at = new Date(settings.time * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  const names = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]);
+  $('set').hidden = false;
+  const parts = [
+    el('h3', { textContent: 'what it is set to' }),
+    el('p', { className: 'small', textContent: `read at block ${settings.block.toLocaleString('en')}, ${at} utc.` }),
+    el(
+      'ul',
+      {},
+      ...settings.readings.map((r) =>
+        el(
+          'li',
+          { className: r.level },
+          el('i', { textContent: LEVEL[r.level] }),
+          el(
+            'div',
+            {},
+            el('p', { textContent: r.says }),
+            el(
+              'details',
+              {},
+              el('summary', { textContent: 'what was asked' }),
+              el('code', {}, ...r.asked.flatMap((q) => [`${q.of.slice(0, 6)}…${q.of.slice(-4)}  ${q.what}`, el('br'), `  ${q.answer}`, el('br')])),
+            ),
+          ),
+        ),
+      ),
+    ),
+    settings.readings.length ? undefined : el('p', { textContent: 'nothing about it could be read.' }),
+    read.length ? el('p', { className: 'small', textContent: `it asks other contracts for its numbers. read as well: ${names(read)}.` }) : undefined,
+    unread.length ? el('p', { className: 'small', textContent: `not read: ${unread.map(([n, why]) => `${n} (${why})`).join(', ')}.` }) : undefined,
+  ];
+  $('set').replaceChildren(...parts.filter(Boolean));
+}
+
+function hear(a) {
+  if (a.step === 'source') return status('fetching its published source…');
+  if (a.step === 'compiler')
+    return status(
+      `that is ${a.name}. waking solidity ${a.version.startsWith('0.8') || a.version.startsWith('0.9') ? '' : `${a.version} `}(a few megabytes, once)…`,
+    );
+  if (a.step === 'reading') return status(`reading ${a.files} ${a.files === 1 ? 'file' : 'files'}…`);
+  $('form').querySelector('button').disabled = false;
+  if (a.step === 'failed') return status(a.message, true);
+  if (a.step === 'asks') return status(`${summary(heard, 0)} it asks ${a.name} for a number. reading that too…`);
+  if (a.step === 'offline') return status(`${summary(heard, 0)} the chain didn’t answer, so its settings were not read.`);
+  if (a.step === 'chain') {
+    const wrong = a.settings.readings.filter((r) => r.level === 'risk');
+    const before = heard.findings[0]?.rule;
+    heard = { ...heard, findings: a.findings };
+    status(summary(heard, wrong.length));
+    if (shown && (wrong.length || a.findings[0]?.rule !== before)) print(heard, wrong[0]);
+    list(a.findings);
+    return setTo(a);
+  }
+  heard = a;
+  status(summary(a, 0, a.more));
+  $('result-stage').hidden = false;
+  shown ??= stage($('result-stage'), $('result'), {
+    radius: 0.36,
+    follow: phone.matches ? 1 : 0,
+    tour: [
+      [0.47, 0.5, 8],
+      [0.52, 0.66, 5],
+      [0.2, 0.5, 3],
+    ],
+  });
+  if (shown) {
+    Object.assign(shown.state, { curl: 0.12, curlAt: 0.6, zoom: phone.matches ? 2.05 : 1.02 });
+    shown.enter();
+    print(a);
+  }
+  list(a.findings);
 }
 
 const chosen = { address: '', chain: 1 };
@@ -348,6 +423,7 @@ function check(address, chain) {
   $('address').value = chosen.address;
   $('chain').value = String(chosen.chain);
   $('found').replaceChildren();
+  $('set').hidden = true;
   if (!/^0x[0-9a-fA-F]{40}$/.test(chosen.address)) return status('an address is 0x and forty more characters.', true);
   $('form').querySelector('button').disabled = true;
   status('one moment…');
