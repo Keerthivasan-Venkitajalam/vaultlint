@@ -156,7 +156,7 @@ export const RULES: Rule[] = [
     id: '4626-SLIPPAGE',
     severity: 'medium',
     title: 'Anyone can make it trade at any price',
-    help: 'A harvest that everyone may call must not accept zero as the minimum. Derive the minimum from an independent price, or let only a keeper with a private route call it.',
+    help: 'A harvest that everyone may call must not accept zero as the minimum. Derive the minimum from an independent price, or let only a keeper with a private route call it. When a user leaves, let them say the least they accept and pass it on, or check what came back.',
   },
   {
     id: '4626-INVERTED',

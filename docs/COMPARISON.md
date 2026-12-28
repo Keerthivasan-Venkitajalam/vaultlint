@@ -2,6 +2,8 @@
 
 vaultlint next to Slither, Aderyn and Semgrep, on the same contracts.
 
+**Measured with vaultlint 1.4.0.** "Today" on this page means that version. Version 1.5.0 learned from what it missed here and from its false alarms, so it cannot be scored on these audits again; what it does on the 28 hacks is in [the backtest](BACKTEST.md).
+
 | | vaultlint | Slither | Aderyn | Semgrep |
 |---|---|---|---|---|
 | Hacks that vaultlint's rules had never seen | **2 of 19** | 2 of 19 | 0 of 19 | 2 of 19 |

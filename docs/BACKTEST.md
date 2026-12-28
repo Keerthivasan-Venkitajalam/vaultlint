@@ -28,6 +28,7 @@ This is every case we found, not every case there is.
 3. Nineteen more hacks were collected and run. **The frozen rules caught two:** Cream (2021, $130M, the largest one here) and Edel (2026).
 4. The seventeen misses were read. Four rules came out of them (`4626-UNBURNED`, `4626-CALLDATA`, `4626-SLIPPAGE`, `4626-SPOT`), and `4626-ORACLE` learned to recognise a rate that is worked out by hand or asked for with a raw call. That brings six more, and completes the half. There are no unseen hacks left to test these four on, so nobody knows yet how they do on new ones.
 5. After that, vaultlint learned to follow a vault into the contracts it asks for its numbers, and to read what a vault is set to. That, and three rules about order and signatures, brings the last seven: Harvest, both EFVault hacks, Yearn yUSDT, Zunami, TokenVault and Giddy. **All seven were written with the case open on the desk.** They say what vaultlint knows today, and nothing about how it does on something new. The number for that is still 2 of 19.
+6. The reports of public audit contests then showed four kinds of false alarm, which are fewer now, and two mistakes that vaultlint did not look for and now does: a payout before the books, and a fixed zero for the least amount to receive. These are learned as well. They changed no result on this page.
 
 Where the 22 come from:
 
@@ -97,7 +98,7 @@ The sources come from [Sourcify](https://sourcify.dev), GitHub and unpkg, and ar
 
 ### Why six are missed
 
-- **It is in the middle of another protocol's call:** Value DeFi priced its shares from Alpaca's balance while Alpaca was still working.
+- **It is in the middle of another protocol's call:** Value DeFi priced its shares from Alpaca's balance while Alpaca was still working. The vault has a lock and pays nothing out at that point, so the rule about payouts before the books does not see it, and should not.
 - **It is a setting that vaultlint does not know how to judge:** Singularity asked for a pool fee that has no pools. Its vault also has no published source at the address.
 - **It is not in the source:** Makina (a script supplied with the call).
 - **It is a mistake in the arithmetic or the idea, and no rule covers it:** Set Protocol, Yearn yDAI, LlamaLend Convex.
