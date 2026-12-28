@@ -267,7 +267,7 @@ steps:
   - uses: actions/checkout@v7
     with:
       submodules: recursive   # or: npm ci, so that imports resolve
-  - uses: Keerthivasan-Venkitajalam/vaultlint@v1
+  - uses: Keerthivasan-Venkitajalam/vaultlint@v1.5.0
     with:
       only-changed: true      # on pull requests; everything on other events
 ```

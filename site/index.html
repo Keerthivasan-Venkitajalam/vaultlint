@@ -102,7 +102,7 @@
   <div class="ways">
     <div><h3>a vault that is already out there</h3><pre><code>npx vaultlint-fhe audit --address 0x317aA10528Ff675eF4C358ea6a5B7B5494325733</code></pre></div>
     <div><h3>one you are still writing</h3><pre><code>npx vaultlint-fhe audit src/Vault.sol</code></pre><p>add <code>--fix</code> and it repairs what it safely can.</p></div>
-    <div><h3>every pull request</h3><pre><code>- uses: Keerthivasan-Venkitajalam/vaultlint@v1
+    <div><h3>every pull request</h3><pre><code>- uses: Keerthivasan-Venkitajalam/vaultlint@v1.5.0
   with:
     files: src/*.sol</code></pre></div>
     <div><h3>the part a reader can’t prove</h3><pre><code>npx vaultlint-fhe invariants --vault MyVault --import ../src/MyVault.sol</code></pre><p>writes foundry tests that try to rob your vault with random numbers.</p></div>

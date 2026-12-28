@@ -18,6 +18,6 @@ jobs:
         with:
           submodules: recursive # libraries in lib/
       # - run: npm ci         # libraries in node_modules/
-      - uses: Keerthivasan-Venkitajalam/vaultlint@v1
+      - uses: Keerthivasan-Venkitajalam/vaultlint@v1.5.0
         with:
           only-changed: true

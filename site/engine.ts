@@ -164,6 +164,8 @@ addEventListener('message', async ({ data: { id, address, chain } }: MessageEven
         source: async (at, on, implementation) => {
           const other = await fetchDeployed(at, on, fetch.bind(globalThis), implementation);
           say({ id, step: 'asks', name: other.name.slice(other.name.lastIndexOf(':') + 1) });
+          // Old contracts need old compilers, 12 MB each: fetched side by side while the first one is read.
+          void compilerFor(other.compiler).catch(() => {});
           return other;
         },
       });
