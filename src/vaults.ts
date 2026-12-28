@@ -2,7 +2,8 @@
 // libraries are taken together. Each one is a mistake that has emptied a real vault (see backtest/).
 import type { Severity } from './detectors';
 import { collect, referencedIds, rootDeclaration, typeOf, walk, type Node } from './ast';
-import { lateBurn, lateYield, signedInPart } from './order';
+import { lateBurn, lateYield, paidFirst, signedInPart } from './order';
+import { basesOf } from './tokens';
 import { bound, calleeName, calleeOf, calls, effective, expand, isPublic, params, refersTo, type Links, type Scope } from './scope';
 
 export interface VaultCtx {
@@ -290,26 +291,32 @@ function shareValue(ctx: VaultCtx) {
   if (oz && !hasOffset(ctx)) ctx.report('4626-OFFSET', ctx.contract, undefined, `${ctx.contract.name} inherits ERC4626 without overriding _decimalsOffset().`);
 }
 
-/** Virtual shares: an override of OpenZeppelin's hook that is not zero, or a constant added to the supply by hand. */
+/**
+ * Virtual shares: an override of OpenZeppelin's hook that is not zero, or a constant added to the supply by
+ * hand (`supply + 1e6`, `supply += VIRTUAL`), here or in the share token that the vault leaves the sum to.
+ */
 function hasOffset(ctx: VaultCtx): boolean {
   const offset = effective(ctx.bases, '_decimalsOffset', []);
   if (offset && ctx.own(offset) && !/\breturn\s+0\s*;/.test(ctx.nodeText(offset.body))) return true;
+  const isSupply = (n: Node) => /supply/i.test(ctx.nodeText(n));
+  const adds = (body: Node) =>
+    collect(body, (n) => {
+      if (n.nodeType === 'Assignment') return n.operator === '+=' && isSupply(n.leftHandSide) && isConstant(ctx, n.rightHandSide);
+      const sides = n.nodeType === 'BinaryOperation' && n.operator === '+' ? [n.leftExpression, n.rightExpression] : [];
+      return sides.some(isSupply) && sides.some((x: Node) => isConstant(ctx, x));
+    }).length > 0;
   for (const name of ['convertToShares', '_convertToShares', 'previewDeposit']) {
     const fn = effective(ctx.bases, name);
     if (!fn || !ctx.own(fn)) continue;
-    for (const s of paths(ctx, fn))
-      if (
-        ctx.own(s.of) &&
-        collect(
-          s.body,
-          (n) =>
-            n.nodeType === 'BinaryOperation' &&
-            n.operator === '+' &&
-            [n.leftExpression, n.rightExpression].some((x: Node) => /supply/i.test(ctx.nodeText(x))) &&
-            [n.leftExpression, n.rightExpression].some((x: Node) => isConstant(ctx, x)),
-        ).length
-      )
-        return true;
+    for (const s of paths(ctx, fn)) {
+      if (!ctx.own(s.of)) continue;
+      if (adds(s.body)) return true;
+      for (const c of calls(s.body)) {
+        const asked = ctx.byId.get(calleeOf(c)?.referencedDeclaration);
+        const type = outward(c) && asked?.nodeType === 'FunctionDefinition' && asked.body ? ctx.byId.get(asked.scope) : undefined;
+        if (type && expand(asked!, ctx.byId, ctx.nodeText, basesOf(type, ctx.byId)).some((x) => ctx.own(x.of) && adds(x.body))) return true;
+      }
+    }
   }
   return false;
 }
@@ -517,8 +524,15 @@ function openDoors(ctx: VaultCtx) {
       const open = openToAnyone(ctx, scopes);
       if (vault) unburned(ctx, fn, scopes);
       if (open && vault) callerData(ctx, fn, scopes);
-      if (open) noMinimum(ctx, fn, scopes);
+      const traded = open && noMinimum(ctx, fn, scopes);
+      // Also behind a router: the money is that of the account it names.
+      if (
+        !traded &&
+        (open || params(fn).some((p) => typeOf(p) === 'address' && /account|user|owner|holder|receiver|recipient|depositor|borrower/i.test(p.name)))
+      )
+        zeroMinimum(ctx, fn, scopes);
       if (vault) lateBurn(ctx, fn, scopes);
+      if (vault && open) paidFirst(ctx, fn, scopes);
       // Also for staking contracts whose way out has a name of its own (TokenVault calls it resolve).
       if (open) lateYield(ctx, fn, scopes);
       signedInPart(ctx, fn, scopes);
@@ -568,7 +582,7 @@ function unburned(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
 
 /** The caller hands over the bytes of a call, and the vault makes that call itself, with its own tokens and approvals (sBOLD, November 2026: $3.43M). */
 function callerData(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
-  if (/^(multicall|aggregate|batch)$/i.test(fn.name)) return;
+  if (/^(multicall|aggregate|batch)$/i.test(fn.name) || borrowed(ctx, scopes)) return;
   const holdsBytes = (t: Node | undefined): boolean => {
     if (!t) return false;
     if (t.nodeType === 'ArrayTypeName') return holdsBytes(t.baseType);
@@ -597,6 +611,37 @@ function callerData(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
     }
 }
 
+/**
+ * True for code that runs only by delegatecall, in the caller's own proxy: `require(address(this) != self)`,
+ * in a contract that keeps nothing itself. A vault behind a proxy has the same check (OpenZeppelin's
+ * onlyProxy), but there the proxy is the vault.
+ */
+function borrowed(ctx: VaultCtx, scopes: Scope[]): boolean {
+  const vars = ctx.bases.flatMap((b) => (b.nodes as Node[]).filter((n) => n.nodeType === 'VariableDeclaration' && n.stateVariable));
+  if (vars.some((v) => !v.constant && v.mutability !== 'immutable')) return false;
+  if (ctx.bases.some((b) => (b.nodes as Node[]).some((n) => /^(proxiableUUID|_?initialize\w*|initializer)$/.test(n.name ?? '')))) return false;
+  const itself = (n: Node | undefined) => {
+    const v = vars.find((x) => x.id === n?.referencedDeclaration && !x.constant);
+    if (!v) return false;
+    const set = v.value
+      ? [v.value]
+      : ctx.bases.flatMap((b) => collect(b, (x) => x.nodeType === 'Assignment' && x.leftHandSide?.referencedDeclaration === v.id)).map((a) => a.rightHandSide);
+    return set.length === 1 && THIS.test(strip(ctx.nodeText(set[0])));
+  };
+  const differs = (n: Node, holds: boolean): boolean =>
+    n.nodeType === 'UnaryOperation' && n.operator === '!'
+      ? differs(n.subExpression, !holds)
+      : n.nodeType === 'TupleExpression' && n.components?.length === 1
+        ? differs(n.components[0], holds)
+        : n.nodeType === 'BinaryOperation' &&
+          n.operator === (holds ? '!=' : '==') &&
+          [
+            [n.leftExpression, n.rightExpression],
+            [n.rightExpression, n.leftExpression],
+          ].some(([a, b]) => THIS.test(strip(ctx.nodeText(a))) && itself(b));
+  return scopes.some((s) => conditions(s.body, ctx.nodeText).some(({ any, holds }) => any.every((n) => differs(n, holds))));
+}
+
 /** True when what a trade returned, or a quote taken for it, is measured against something. */
 function compared(s: Scope, trade: Node): boolean {
   const from = new Set<number>();
@@ -611,7 +656,7 @@ function compared(s: Scope, trade: Node): boolean {
 }
 
 /** Anyone can make it trade, and it takes whatever it gets (MooCAKE, November 2022; Dyson, June 2024). */
-function noMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
+function noMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]): boolean {
   const tiny = (s: Scope, n: Node | undefined) => !!n && /^(0|1)$/.test(strip(resolved(ctx, s, n)));
   for (const s of scopes)
     for (const c of calls(s.body)) {
@@ -654,8 +699,83 @@ function noMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
         s.of,
         `Anyone can call ${fn.name}(), and this trade accepts any price. Moving the pool first and back afterwards takes the difference from the vault.`,
       );
+      return true;
+    }
+  return false;
+}
+
+/** The name of a least amount to receive: minOut, amountOutMin, _minTokenOut, min_dy. Not mintAmount. */
+const isLeast = (n: string) =>
+  /(^|_)min(?![tu])|Min(?![tu])/.test(n) &&
+  /out|receiv|return|amount|share|asset|token|dy|lp/i.test(n) &&
+  !/time|tick|deposit|price|ratio|delay|amountIn/i.test(n);
+
+/**
+ * A literal 0 where the code it calls asks for the least it may receive, and nothing on the way back looks
+ * at what came in. The zero hides the question from whoever loses by it (found in the audits of Notional
+ * Exponent, H-11, and LoopFi, M-04).
+ */
+function zeroMinimum(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
+  for (const s of scopes) {
+    if (!ctx.own(s.of)) continue;
+    for (const c of collect(s.body, (n) => n.nodeType === 'FunctionCall' && n.kind !== 'typeConversion')) {
+      const d = ctx.byId.get(calleeOf(c)?.referencedDeclaration);
+      const struct = c.kind === 'structConstructorCall' && d?.nodeType === 'StructDefinition';
+      if (!struct && (!outward(c) || d?.nodeType !== 'FunctionDefinition' || ['view', 'pure'].includes(d.stateMutability))) continue;
+      const names: string[] = struct
+        ? c.names?.length
+          ? c.names
+          : d.members.map((m: Node) => m.name)
+        : c.names?.length
+          ? c.names
+          : params(d!).map((p) => p.name);
+      const zero = ((c.arguments ?? []) as Node[]).find((a, i) => isLeast(names[i] ?? '') && a.nodeType === 'Literal' && a.value === '0');
+      if (!zero || measured(ctx, s, c, scopes)) continue;
+      ctx.report(
+        '4626-SLIPPAGE',
+        zero,
+        s.of,
+        `${fn.name}() accepts whatever comes back here: ${names[c.arguments.indexOf(zero)]} is a fixed 0, and nothing checks the amount later. If this goes through a pool, the caller can be left with almost nothing.`,
+      );
       return;
     }
+  }
+}
+
+/** True when what came back is held against something, here or in a function this one returns to. */
+function measured(ctx: VaultCtx, scope: Scope, what: Node, scopes: Scope[]): boolean {
+  let at = what;
+  for (let s: Scope | undefined = scope; s; ) {
+    // Everything that is worked out from it, by assignment.
+    const from = new Set<number>();
+    const has = (n: Node | undefined | null) => !!n && (collect(n, (x) => x === at).length > 0 || [...referencedIds(n)].some((id) => from.has(id)));
+    for (let size = -1; size !== from.size; ) {
+      size = from.size;
+      for (const d of collect(s.body, (n) => n.nodeType === 'VariableDeclarationStatement'))
+        if (has(d.initialValue)) for (const v of d.declarations ?? []) if (v) from.add(v.id);
+      for (const a of collect(s.body, (n) => n.nodeType === 'Assignment'))
+        if (has(a.rightHandSide)) for (const id of referencedIds(a.leftHandSide)) from.add(id);
+    }
+    if (
+      collect(s.body, (n) => n.nodeType === 'BinaryOperation' && ['<', '<=', '>', '>='].includes(n.operator)).some(
+        (n) => has(n) && !/^int_const 0$/.test(typeOf(n.rightExpression)),
+      )
+    )
+      return true;
+    if (calls(s.body).some((c) => /slipp|check|enforce|require\w|min(imum)?(out|amount|received)/i.test(calleeName(c)) && (c.arguments ?? []).some(has)))
+      return true;
+    if (!s.from) break;
+    at = s.from.call;
+    s = s.from.scope;
+  }
+  // The amount can also be measured by the balance: `require(token.balanceOf(this) - before >= minOut)`.
+  return scopes.some((s) =>
+    collect(s.body, (n) => n.nodeType === 'BinaryOperation' && ['<', '<=', '>', '>='].includes(n.operator)).some((n) =>
+      [n.leftExpression, n.rightExpression].some(
+        (x: Node) => /min|slipp|least|expected/i.test(ctx.nodeText(x)) && !/time|minut|deposit|delay/i.test(ctx.nodeText(x)),
+      ),
+    ),
+  );
 }
 
 /**

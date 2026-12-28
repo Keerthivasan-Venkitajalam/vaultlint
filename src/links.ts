@@ -4,7 +4,7 @@ import { collect, typeOf, type Node } from './ast';
 import { calleeOf, isPublic, params, type Links, type Target } from './scope';
 
 /** Stand-ins that projects keep next to the real thing. */
-const PRETEND = /mock|test|dummy|fake|harness|example/i;
+export const PRETEND = /mock|test|dummy|fake|harness|example/i;
 
 const plain = (n: Node | undefined): Node | undefined => {
   while (n?.nodeType === 'FunctionCall' && n.kind === 'typeConversion') n = n.arguments?.[0];

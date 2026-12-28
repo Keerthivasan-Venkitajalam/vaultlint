@@ -1,9 +1,11 @@
 import { collect, isEncrypted, offsetOf, referencedIds, rootDeclaration, text, typeOf, walk, type Node } from './ast';
 import { lineOf, type CompileResult, type CompiledSource } from './compile-core';
 import type { Fix } from './fixes';
-import { linksFromSource } from './links';
+import { linksFromSource, PRETEND } from './links';
+import { isLock } from './order';
 import { checkInvertedPrice, checkVault, trustedOnly, type Step } from './vaults';
-import { bound, calleeOf, calls, expand, isPublic, params, refersTo, type Links, type Scope } from './scope';
+import { alwaysReverts, basesOf, contractOf } from './tokens';
+import { bound, calleeOf, calls, dispatch, expand, isPublic, params, refersTo, type Links, type Scope } from './scope';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -216,6 +218,10 @@ interface Ctx {
   src: CompiledSource;
   contract: Node;
   fn: Node;
+  /** The contract and what it inherits, most derived first. */
+  bases: Node[];
+  /** Which contract a call goes to, where the chain has been asked. */
+  links?: Links;
   stateVars: Map<number, Node>;
   fheName: (call: Node) => string | undefined;
   /** The contract, or one it inherits from, works with fhEVM ciphertexts. */
@@ -309,6 +315,8 @@ export function audit(result: CompileResult, targetFiles: string[], options: Aud
           src,
           contract,
           fn,
+          bases,
+          links: options.links,
           stateVars,
           fheName,
           confidential,
@@ -377,6 +385,9 @@ export function audit(result: CompileResult, targetFiles: string[], options: Aud
         if (reported.has(key)) return;
         reported.add(key);
         const holder = fn && byId.get(fn.scope);
+        // Seen by the look at a single function too: what the whole vault shows says more.
+        const known = findings.findIndex((f) => f.rule === rule && f.file === s.path && f.line === lineOf(s, at.src));
+        if (known >= 0) findings.splice(known, 1);
         findings.push({
           rule,
           severity: severity ?? RULE[rule].severity,
@@ -648,26 +659,21 @@ function checkRounding({ src, fn, add }: Ctx) {
   });
 }
 
-function checkErc20({ src, fn, add }: Ctx) {
+function checkErc20({ src, fn, bases, byId, add }: Ctx) {
   walk(fn.body, (n, parents) => {
     if (n.nodeType !== 'FunctionCall' || n.expression?.nodeType !== 'MemberAccess') return;
     const member = n.expression.memberName;
     if (!['transfer', 'transferFrom', 'approve'].includes(member)) return;
-    if (!typeOf(n.expression.expression).startsWith('contract ')) return;
-    const parent = parents[parents.length - 1];
-    if (parent?.nodeType === 'ExpressionStatement') add('ERC20-UNCHECKED', n, `Return value of ${text(src.content, n.expression)}(…) is ignored.`);
+    const token = n.expression.expression as Node;
+    if (!typeOf(token).startsWith('contract ')) return;
+    if (parents[parents.length - 1]?.nodeType !== 'ExpressionStatement') return;
+    // An NFT answers nothing and reverts. An ERC-20 whose interface forgot the answer still gives one.
+    const type = contractOf(token, byId);
+    const silent = byId.get(n.expression.referencedDeclaration)?.returnParameters?.parameters?.length === 0;
+    const isErc20 = !!type && basesOf(type, byId).some((b) => (b.nodes as Node[]).some((f) => f.name === 'allowance'));
+    if ((silent && !isErc20) || alwaysReverts(token, bases, byId)) return;
+    add('ERC20-UNCHECKED', n, `Return value of ${text(src.content, n.expression)}(…) is ignored.`);
   });
-}
-
-/** A modifier that sets a boolean or counter in state before `_;`: a reentrancy lock, whatever its name. */
-function isLock(mod: Node | undefined, stateVars: Map<number, Node>): boolean {
-  if (mod?.nodeType !== 'ModifierDefinition' || !mod.body) return false;
-  const placeholder = collect(mod.body, (n) => n.nodeType === 'PlaceholderStatement')[0];
-  if (!placeholder) return false;
-  return collect(
-    mod.body,
-    (n) => n.nodeType === 'Assignment' && stateVars.has(rootDeclaration(n.leftHandSide) ?? -1) && /^(bool|uint\d*)$/.test(typeOf(n.leftHandSide)),
-  ).some((a) => offsetOf(a) < offsetOf(placeholder));
 }
 
 function checkReentrancy({ fn, stateVars, add }: Ctx, byId: Map<number, Node>) {
@@ -817,7 +823,50 @@ const PRICING = /price|valu|collateral|health|oracle|ltv|borrow|liquidat|answer|
  * A live ERC-4626 rate read from another contract in a pricing context, and not bounded by a
  * comparison or min/max in the same function.
  */
-function checkRateOracle({ fn, contract, nodeText, add }: Ctx) {
+/** True when a rate comes out of a contract's own variables alone, so that tokens sent to it do not move the rate. */
+function fromBooks(fn: Node, bases: Node[], byId: Map<number, Node>, nodeText: (n: Node) => string): boolean {
+  const scopes = expand(fn, byId, nodeText, bases);
+  const asks = (n: Node) =>
+    calls(n).some((c) => {
+      const callee = calleeOf(c);
+      if (callee?.nodeType !== 'MemberAccess' || callee.memberName === 'decimals') return false;
+      return /^contract /.test(typeOf(callee.expression)) || /^(call|staticcall|delegatecall)$/.test(callee.memberName);
+    }) || collect(n, (x) => x.nodeType === 'MemberAccess' && x.memberName === 'balance' && /^address/.test(typeOf(x.expression))).length > 0;
+  if (scopes.some((s) => asks(s.body))) return false;
+  const vars = new Set(
+    bases.flatMap((b) => (b.nodes as Node[]).filter((v) => v.nodeType === 'VariableDeclaration' && v.stateVariable && !v.constant)).map((v) => v.id),
+  );
+  const used = new Set(scopes.flatMap((s) => [...referencedIds(s.body)]).filter((id) => vars.has(id)));
+  // A sync() that sets the variable to the balance brings the donation back in.
+  const synced = bases
+    .flatMap((b) => collect(b, (n) => n.nodeType === 'Assignment' && used.has(rootDeclaration(n.leftHandSide) ?? -1)))
+    .some((a) => /\bbalanceOf\(\s*address\(this\)\s*\)|address\(this\)\.balance/.test(nodeText(a.rightHandSide)));
+  return used.size > 0 && !synced;
+}
+
+/**
+ * True when it is known which contract is asked for its rate, and that contract keeps its own books. From the
+ * source alone that takes a type of the project's own: anything can stand behind a plain IERC4626.
+ */
+function keepsBooks(c: Node, byId: Map<number, Node>, nodeText: (n: Node) => string, links?: Links): boolean {
+  const asked = byId.get(calleeOf(c)?.referencedDeclaration);
+  const read = (links?.(c) ?? []).filter((t) => t.fn);
+  if (read.length) return read.every((t) => fromBooks(t.fn!, t.bases, byId, nodeText));
+  const type = contractOf(calleeOf(c)?.expression, byId);
+  if (!type || !asked || /^I?ERC(4626|20|7540|7575)/.test(type.name)) return false;
+  const all = [...byId.values()].filter(
+    (n) =>
+      n.nodeType === 'ContractDefinition' &&
+      n.contractKind === 'contract' &&
+      !n.abstract &&
+      !PRETEND.test(n.name) &&
+      (n.linearizedBaseContracts as number[]).includes(type.id),
+  );
+  const answers = all.map((k) => ({ bases: basesOf(k, byId), fn: dispatch(basesOf(k, byId), asked) }));
+  return answers.length > 0 && answers.every((a) => a.fn.body && fromBooks(a.fn, a.bases, byId, nodeText));
+}
+
+function checkRateOracle({ fn, contract, nodeText, byId, links, add }: Ctx) {
   // A constructor seeding the rate once at deployment is not a live price feed.
   if (fn.kind === 'constructor' || (!PRICING.test(fn.name ?? '') && !PRICING.test(contract.name))) return;
   const bounded = (ids: Set<number>, call: Node) =>
@@ -833,7 +882,7 @@ function checkRateOracle({ fn, contract, nodeText, add }: Ctx) {
     if (!typeOf(target).startsWith('contract ') || nodeText(target) === 'this') return;
     const parent = parents[parents.length - 1];
     const local = parent?.nodeType === 'VariableDeclarationStatement' ? parent.declarations?.[0]?.id : undefined;
-    if (bounded(new Set(local === undefined ? [] : [local]), c)) return;
+    if (bounded(new Set(local === undefined ? [] : [local]), c) || keepsBooks(c, byId, nodeText, links)) return;
     add('4626-ORACLE', c, `${nodeText(c.expression)}(…) is the vault's live exchange rate; a donation can move it within one transaction.`);
   });
   // The same call made by hand: vault.staticcall(abi.encodeWithSignature("convertToAssets(uint256)", 1e18))

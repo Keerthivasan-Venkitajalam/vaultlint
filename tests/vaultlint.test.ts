@@ -25,6 +25,7 @@ const FILES = [
   'fixtures/HackedPatterns.sol',
   'fixtures/HackedAcross.sol',
   'fixtures/CheckedElsewhere.sol',
+  'fixtures/AuditLessons.sol',
 ];
 let result: CompileResult;
 let findings: Finding[];
@@ -106,7 +107,7 @@ describe('detectors', () => {
 
   it('report ERC-4626 exchange rates used as prices, but not bounded rates or slippage checks', () => {
     const got = findings
-      .filter((f) => f.rule === '4626-ORACLE')
+      .filter((f) => f.rule === '4626-ORACLE' && f.file === 'fixtures/VaultOracles.sol')
       .map(key)
       .sort();
     expect(got).toEqual([
@@ -167,6 +168,41 @@ describe('detectors', () => {
     ]);
   });
 
+  it('know what audit reports called a false alarm, and what they said was missing', () => {
+    const got = findings.filter((f) => f.file === 'fixtures/AuditLessons.sol');
+    expect(got.map((f) => `${f.severity} ${key(f)}:${f.line}`)).toEqual([
+      'high 4626-CALLDATA DirectActionFlawed.send:121',
+      'high 4626-CALLDATA ProxiedVaultFlawed.send:145',
+      'high 4626-ORACLE PodPriceFlawed.price:220',
+      'high 4626-ORACLE PodPriceFlawed.syncedPrice:224',
+      'high 4626-DONATION SplitVault.totalAssets:255',
+      'high REENTRANCY Till._send:303',
+      'medium ERC20-UNCHECKED NamedTokensFlawed.take:68',
+      'medium ERC20-UNCHECKED NamedTokensFlawed.take:69',
+      'medium ERC20-UNCHECKED NamedTokensFlawed.take:70',
+      'medium REENTRANCY PaysFirstFlawed.withdraw:313',
+      'medium 4626-SLIPPAGE Wrapping._leave:410',
+      'medium 4626-SLIPPAGE ZeroMinimumFlawed.withdraw:421',
+    ]);
+    expect(got.find((f) => f.line === 303)!.message).toContain('claim() pays out before it updates credit');
+    expect(got.find((f) => f.line === 410)!.message).toContain('minTokenOut is a fixed 0');
+  });
+
+  it('judge a rate by the contract that the chain says is asked for it', () => {
+    const nodes = result.sources['fixtures/AuditLessons.sol'].ast.nodes as any[];
+    const all = new Map(Object.values(result.sources).flatMap((s) => s.ast.nodes.map((n: any) => [n.id, n])));
+    const named = (name: string) => {
+      const c = nodes.find((n) => n.name === name);
+      return { name, bases: c.linearizedBaseContracts.map((id: number) => all.get(id)), fn: c.nodes.find((n: any) => n.name === 'convertToAssets') };
+    };
+    const oracle = (name: string) =>
+      audit(result, ['fixtures/AuditLessons.sol'], { links: (c) => (c.expression?.memberName === 'convertToAssets' ? [named(name)] : []) })
+        .filter((f) => f.rule === '4626-ORACLE')
+        .map((f) => f.contract);
+    expect(oracle('BookedPodSafe')).toEqual([]);
+    expect(oracle('LoosePod')).toEqual(['PodPriceSafe', 'PodPriceFlawed', 'PodPriceFlawed']);
+  });
+
   it.each([
     ['require(wards[msg.sender] == 1);', []],
     ['require(wards[msg.sender] > 0, "ward");', []],
@@ -212,7 +248,7 @@ contract Vault {
   });
 
   it('point at the right lines', () => {
-    const at = (rule: string) => findings.find((f) => f.rule === rule && f.file !== 'fixtures/CheckedElsewhere.sol')!.line;
+    const at = (rule: string) => findings.find((f) => f.rule === rule && !/CheckedElsewhere|AuditLessons/.test(f.file))!.line;
     expect(at('FHE-DECRYPT-UNVERIFIED')).toBe(65);
     expect(at('REENTRANCY')).toBe(72);
     expect(at('4626-DONATION')).toBe(17);

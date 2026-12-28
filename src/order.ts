@@ -1,9 +1,10 @@
 // Rules about when things happen inside one call, and about what a signature covers. A guard against
 // re-entering the same function helps with none of these.
-import { collect, offsetOf, referencedIds, typeOf, type Node } from './ast';
+import { collect, offsetOf, referencedIds, rootDeclaration, typeOf, type Node } from './ast';
 import { calleeName, calleeOf, calls, params, type Scope } from './scope';
 import { definitionOf } from './layout';
-import { SENDER, resolved, type VaultCtx } from './vaults';
+import { alwaysReverts } from './tokens';
+import { SENDER, gates, resolved, type VaultCtx } from './vaults';
 
 /** When something runs: the places of the calls that lead to it, then its own. */
 const moment = (s: Scope, n: Node): number[] => (s.from ? [...moment(s.from.scope, s.from.call), offsetOf(n)] : [offsetOf(n)]);
@@ -13,6 +14,115 @@ const before = (a: number[], b: number[]) => {
 };
 
 const sendsEther = (c: Node) => c.expression?.nodeType === 'FunctionCallOptions' && (c.expression.names ?? []).includes('value') && calleeName(c) === 'call';
+
+/** A modifier that sets a boolean or counter in state before `_;`: a reentrancy lock, whatever its name. */
+export function isLock(mod: Node | undefined, stateVars: Map<number, Node>): boolean {
+  if (mod?.nodeType !== 'ModifierDefinition' || !mod.body) return false;
+  const placeholder = collect(mod.body, (n) => n.nodeType === 'PlaceholderStatement')[0];
+  if (!placeholder) return false;
+  return collect(
+    mod.body,
+    (n) => n.nodeType === 'Assignment' && stateVars.has(rootDeclaration(n.leftHandSide) ?? -1) && /^(bool|uint\d*)$/.test(typeOf(n.leftHandSide)),
+  ).some((a) => offsetOf(a) < offsetOf(placeholder));
+}
+
+/** True when `b` cannot run after `a`: they stand in the two branches of an if, or the branch of `a` ends by returning. */
+function apart(a: { s: Scope; n: Node }, b: { s: Scope; n: Node }): boolean {
+  const line = ({ s, n }: { s: Scope; n: Node }): Array<{ s: Scope; n: Node }> => [...(s.from ? line({ s: s.from.scope, n: s.from.call }) : []), { s, n }];
+  const [x, y] = [line(a), line(b)];
+  let i = 0;
+  while (x[i + 1] && y[i + 1] && x[i].n === y[i].n && x[i + 1].s === y[i + 1].s) i++;
+  if (x[i].s !== y[i].s) return false;
+  const has = (n: Node | undefined | null, m: Node) => !!n && collect(n, (z) => z === m).length > 0;
+  return collect(x[i].s.body, (n) => n.nodeType === 'IfStatement').some((f) =>
+    [
+      [f.trueBody, f.falseBody],
+      [f.falseBody, f.trueBody],
+    ].some(([here, other]) => {
+      if (!has(here, x[i].n) || has(here, y[i].n)) return false;
+      const last = here.nodeType === 'Block' ? here.statements?.at(-1) : here;
+      return has(other, y[i].n) || /^(Return|RevertStatement)$/.test(last?.nodeType ?? '');
+    }),
+  );
+}
+
+/**
+ * Money goes out before the vault has written down that it did, and nothing locks the vault. Whoever is paid
+ * in ether, or in a token that tells its receiver (ERC-777), calls again and is paid from the old books.
+ * The DAO lost its ether this way in June 2016.
+ */
+export function paidFirst(ctx: VaultCtx, fn: Node, scopes: Scope[]) {
+  const vars = new Map<number, Node>();
+  for (const b of ctx.bases) for (const v of b.nodes as Node[]) if (v.nodeType === 'VariableDeclaration' && v.stateVariable) vars.set(v.id, v);
+  const LOCK = /reentran|mutex|^_?lock(ed)?$/i;
+  if (scopes.some((s) => (s.of.nodeType === 'ModifierDefinition' && LOCK.test(s.of.name)) || isLock(s.of, vars))) return;
+  const written = scopes.flatMap((s) =>
+    collect(s.body, (n) => n.nodeType === 'Assignment' || (n.nodeType === 'UnaryOperation' && ['delete', '++', '--'].includes(n.operator))).map((n) => ({
+      s,
+      n,
+      id: rootDeclaration(n.leftHandSide ?? n.subExpression) ?? -1,
+    })),
+  );
+  // A lock written out by hand: a flag that is asked and set before anything is paid.
+  const flags = new Set(
+    scopes
+      .flatMap((s) => gates(s.body, ctx.nodeText).flat())
+      .flatMap((n) => [...referencedIds(n)])
+      .filter((id) => vars.has(id) && /^(bool|uint\d*)$/.test(typeOf(vars.get(id)))),
+  );
+  const chosen = new Set(
+    params(fn)
+      .filter((p) => /^address/.test(typeOf(p)))
+      .map((p) => p.name as string),
+  );
+  const theirs = (s: Scope, n: Node | undefined) => {
+    const t = n ? resolved(ctx, s, n).replace(/^payable\((.*)\)$/, '$1') : '';
+    return SENDER.test(t) || chosen.has(t);
+  };
+  for (const s of scopes) {
+    if (!ctx.own(s.of)) continue;
+    for (const c of calls(s.body)) {
+      const callee = calleeOf(c);
+      const name = calleeName(c);
+      const args = (c.arguments ?? []) as Node[];
+      let ether = false;
+      if (sendsEther(c)) ether = theirs(s, callee?.expression);
+      else if (/^(sendValue|safeTransferETH|forceSafeTransferETH)$/.test(name))
+        ether = theirs(s, /^type\(/.test(typeOf(callee?.expression)) || callee?.nodeType === 'Identifier' ? args[0] : callee?.expression);
+      let token = false;
+      if (/^(transfer|safeTransfer)$/.test(name) && callee?.nodeType === 'MemberAccess') {
+        const direct = /^contract /.test(typeOf(callee.expression));
+        const [what, to] = direct ? [callee.expression, args[0]] : args;
+        token = /^contract /.test(typeOf(what)) && theirs(s, to) && !alwaysReverts(what, ctx.bases, ctx.byId);
+      }
+      if (!ether && !token) continue;
+      const paid = moment(s, c);
+      if (written.some((w) => flags.has(w.id) && before(moment(w.s, w.n), paid) && written.some((x) => x.id === w.id && before(paid, moment(x.s, x.n)))))
+        return;
+      const later = (x: { s: Scope; n: Node }) => ctx.own(x.s.of) && before(paid, moment(x.s, x.n)) && !apart({ s, n: c }, x);
+      const burn = scopes
+        .flatMap((x) => calls(x.body).map((n) => ({ s: x, n })))
+        .find((x) => /^_?burn(From|Shares)?$/.test(calleeName(x.n)) && calleeOf(x.n)?.nodeType === 'Identifier' && theirs(x.s, x.n.arguments?.[0]) && later(x));
+      // Books: something the way out depended on before it paid.
+      const asked = (id: number) =>
+        scopes.some((x) => collect(x.body, (n) => n.nodeType === 'Identifier' && n.referencedDeclaration === id && before(moment(x, n), paid)).length > 0);
+      const books = written.find((w) => vars.has(w.id) && !flags.has(w.id) && later(w) && asked(w.id));
+      const after = burn ?? books;
+      if (!after) continue;
+      const what = burn ? 'burns the shares' : `updates ${vars.get(books!.id)!.name}`;
+      ctx.report(
+        'REENTRANCY',
+        c,
+        s.of,
+        ether
+          ? `${fn.name}() pays out before it ${what}, and nothing locks it. Whoever is paid can call again and is paid from the old numbers.`
+          : `${fn.name}() pays out before it ${what}, and nothing locks it. A token that calls its receiver (ERC-777) lets them come back and be paid from the old numbers.`,
+        ether ? 'high' : 'medium',
+      );
+      return;
+    }
+  }
+}
 
 /**
  * The money goes out, whoever receives it gets to act, and only then does the vault look up how many
