@@ -1,10 +1,10 @@
 // The exact compiler a contract was built with, for code the bundled one cannot read
 // (Solidity before 0.8). Official builds only, checked against the published hash, kept on disk.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import type { Solc } from './compile-core';
 import { newest } from './semver';
 
@@ -37,14 +37,36 @@ async function download(path: string): Promise<Buffer> {
   return Buffer.from(await r.arrayBuffer());
 }
 
+/** What is on disk, if it is there and whole. */
+function kept<T>(file: string, read: (bytes: Buffer) => T): T | undefined {
+  try {
+    return read(readFileSync(file));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Keeps a file whole or not at all: two runs may write it at once, and either may be stopped halfway. */
+function keep(file: string, bytes: Buffer): boolean {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    const part = `${file}.${process.pid}.part`;
+    writeFileSync(part, bytes);
+    renameSync(part, file);
+    return true;
+  } catch {
+    // A home folder that can't be written to, as in some containers, only costs another download next time.
+    return false;
+  }
+}
+
 /** The list of official builds, asked for again when the one on disk does not have what is `wanted`. */
 async function find<T>(dir: string, wanted: (list: List) => T | undefined): Promise<T | undefined> {
   const file = join(dir, 'list.json');
-  const known = existsSync(file) ? wanted(JSON.parse(readFileSync(file, 'utf8'))) : undefined;
+  const known = kept(file, (bytes) => wanted(JSON.parse(bytes.toString('utf8'))));
   if (known) return known;
   const raw = await download('list.json');
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file, raw);
+  keep(file, raw);
   return wanted(JSON.parse(raw.toString('utf8')));
 }
 
@@ -66,10 +88,19 @@ export async function solcRelease(version: string, dir = cacheDir()): Promise<So
   const wrapper = require('solc/wrapper') as (m: unknown) => Solc;
   const build = await find(dir, (list) => list.builds.find((b) => b.longVersion === version));
   if (!build) throw new Error(`There is no official Solidity build called ${version}.`);
-  const file = join(dir, build.path.replace(/[^\w.+-]/g, '_').replace(/\.js$/, '.cjs'));
-  const bytes = existsSync(file) ? readFileSync(file) : await download(build.path);
+  const name = build.path.replace(/[^\w.+-]/g, '_').replace(/\.js$/, '.cjs');
   // Checked every time, also when it comes from disk: this file is about to be run.
-  if (`0x${createHash('sha256').update(bytes).digest('hex')}` !== build.sha256) throw new Error(`${build.path} does not match its published SHA-256 hash.`);
-  if (!existsSync(file)) writeFileSync(file, bytes);
+  const genuine = (bytes: Buffer) => {
+    if (`0x${createHash('sha256').update(bytes).digest('hex')}` !== build.sha256) throw new Error(`${build.path} does not match its published SHA-256 hash.`);
+    return bytes;
+  };
+  let file = join(dir, name);
+  if (!kept(file, genuine)) {
+    const bytes = genuine(await download(build.path));
+    if (!keep(file, bytes)) {
+      file = join(mkdtempSync(join(tmpdir(), 'vaultlint-')), name);
+      writeFileSync(file, bytes);
+    }
+  }
   return wrapper(require(resolve(file)));
 }

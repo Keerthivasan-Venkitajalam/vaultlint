@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compile, type CompileResult } from '../src/compile';
 import { compileSources } from '../src/compile-core';
@@ -389,9 +389,26 @@ describe('older compilers', () => {
     expect(compileSources(solc, { 'A.sol': 'contract A {}' }, () => ({ error: 'none' })).errors).toEqual([]);
     await solcRelease('0.8.99+commit.test', dir);
     expect(asked).toEqual(['list.json', 'soljson-v0.8.99.js']);
-    // Somebody changes the file on disk.
+  });
+
+  it('are fetched again when the copy on disk was changed, or only half written', async () => {
+    const asked = serve(sha(real));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/list.json`, '{ "builds": [{ "pa');
     writeFileSync(`${dir}/soljson-v0.8.99.cjs`, 'module.exports = 1');
-    await expect(solcRelease('0.8.99+commit.test', dir)).rejects.toThrow('does not match its published SHA-256');
+    const solc = await solcRelease('0.8.99+commit.test', dir);
+    expect(compileSources(solc, { 'A.sol': 'contract A {}' }, () => ({ error: 'none' })).errors).toEqual([]);
+    expect(asked).toEqual(['list.json', 'soljson-v0.8.99.js']);
+    expect(sha(readFileSync(`${dir}/soljson-v0.8.99.cjs`))).toBe(sha(real));
+    expect(readdirSync(dir).sort()).toEqual(['list.json', 'soljson-v0.8.99.cjs']);
+  });
+
+  it('still run when there is nowhere to keep them', async () => {
+    serve(sha(real));
+    mkdirSync('tests/.generated', { recursive: true });
+    writeFileSync('tests/.generated/a-file', '');
+    const solc = await solcRelease('0.8.99+commit.test', 'tests/.generated/a-file/solc');
+    expect(compileSources(solc, { 'A.sol': 'contract A {}' }, () => ({ error: 'none' })).errors).toEqual([]);
   });
 
   it('are refused when the download is not what was published, or was never published', async () => {

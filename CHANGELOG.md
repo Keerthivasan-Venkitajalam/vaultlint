@@ -53,6 +53,7 @@ The first version on npm since 1.3.1; it includes everything listed under 1.4.0.
 - `vaultlint audit src` stopped with `EISDIR`.
 - `--address` without a connection said only "fetch failed".
 - The website waited forever when the browser had half a compiler in its cache.
+- A compiler that was changed or only half written on disk is downloaded again, instead of failing every run until it was deleted. A cache folder that can't be written to no longer stops the check.
 
 ## [1.4.0] - 2026-12-28
 
