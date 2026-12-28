@@ -189,7 +189,7 @@ h3 {
   font:
     italic 500 21px Caslon,
     serif;
-  color: var(--soft);
+  color: #33483f;
   transition: opacity 0.6s;
 }
 .used .hint {
@@ -285,7 +285,7 @@ form {
   background: #fffdf4;
 }
 .field input::placeholder {
-  color: #12392f55;
+  color: #12392fb8;
 }
 .chain {
   flex: 0 0 210px;
@@ -686,7 +686,7 @@ pre .lit {
 }
 .rules .group h3 span,
 .rules .glow small {
-  color: #8f85d8;
+  color: #9f95e6;
 }
 .rules .glow b {
   --g: 0;
@@ -729,6 +729,8 @@ footer {
   border-top: 1px solid var(--line);
 }
 footer a {
+  display: inline-block;
+  padding: 3px 0;
   margin-right: 24px;
 }
 
