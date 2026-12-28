@@ -27,7 +27,7 @@ export function changedFiles(root: string, ref: string): string[] {
   } catch {
     // A shallow clone does not know where the branches parted. The commit itself is then the closest thing.
   }
-  const changed = git(root, 'diff', '--name-only', '-z', '--relative', '--no-renames', '--diff-filter=d', base, '--');
+  const changed = git(root, 'diff', '--name-only', '-z', '--relative', '--no-renames', '--diff-filter=d', '--ignore-submodules=dirty', base, '--');
   const fresh = git(root, 'ls-files', '-z', '--others', '--exclude-standard');
   return [...new Set(`${changed}\0${fresh}`.split('\0').filter(Boolean))];
 }

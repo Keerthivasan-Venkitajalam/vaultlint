@@ -25,9 +25,9 @@ import { findTargets } from './targets';
 export interface Io {
   cwd: string;
   /** Report output. */
-  out: (text: string) => void;
+  out: (text: string) => unknown;
   /** Everything about the run itself. */
-  err: (text: string) => void;
+  err: (text: string) => unknown;
   color?: boolean;
   version?: string;
   /** Names the exact build. Without one, results are not kept between runs. */
