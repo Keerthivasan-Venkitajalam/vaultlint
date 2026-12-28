@@ -1,13 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { check, diskStore, memoryStore, runJob } from '../src/check';
 import { parseConfig } from '../src/config';
 import { loadProject } from '../src/project';
-import { cleanUp, project, token, vault, vaultlint, write } from './temp';
+import { bundle, cleanUp, project, token, vault, vaultlint, write } from './temp';
 
 afterAll(cleanUp);
 afterEach(() => vi.unstubAllGlobals());
@@ -503,31 +502,16 @@ describe('large projects', () => {
 
   it('find the same with several compilers side by side, through the built command', async () => {
     const root = foundry(Object.fromEntries(['A', 'B', 'C'].map((n) => [`src/${n}.sol`, vault(n)])));
-    const dir = join('tests', '.generated', 'bundle');
-    mkdirSync(dir, { recursive: true });
-    await build({
-      entryPoints: ['src/cli.ts'],
-      outfile: join(dir, 'cli.mjs'),
-      bundle: true,
-      platform: 'node',
-      format: 'esm',
-      external: ['solc'],
-      define: { __BUILD__: '"test"', __VERSION__: '"0.0.0-test"' },
-    });
+    const cli = await bundle('side-by-side');
     const run = (...args: string[]) =>
-      execFileSync(process.execPath, [join(process.cwd(), dir, 'cli.mjs'), 'audit', '--no-cache', '--format', 'compact', ...args], {
-        cwd: root,
-        encoding: 'utf8',
-        stdio: 'pipe',
-      });
+      execFileSync(process.execPath, [cli, 'audit', '--no-cache', '--format', 'compact', ...args], { cwd: root, encoding: 'utf8', stdio: 'pipe' });
     const alone = run('--jobs', '1');
     expect(alone.trim().split('\n')).toHaveLength(4);
     expect(run('--jobs', '3')).toBe(alone);
     // A worker that cannot start only costs time.
-    const r = await check(loadProject(root), ['src/A.sol', 'src/B.sol'], { jobs: 2, worker: pathToFileURL(join(process.cwd(), dir, 'nope.mjs')) });
+    const r = await check(loadProject(root), ['src/A.sol', 'src/B.sol'], { jobs: 2, worker: pathToFileURL(join(root, 'nope.mjs')) });
     expect(r.jobs).toBe(2);
     expect(r.findings).toHaveLength(2);
-    rmSync(dir, { recursive: true, force: true });
   });
 
   it('keep going when the compiler itself gives up', async () => {

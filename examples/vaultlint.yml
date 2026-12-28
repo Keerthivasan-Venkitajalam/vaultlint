@@ -1,0 +1,23 @@
+# .github/workflows/vaultlint.yml
+# Checks the vaults on every push to main, and what a pull request changes.
+name: vaultlint
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write # to show findings on pull requests
+
+jobs:
+  vaultlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive # libraries in lib/
+      # - run: npm ci         # libraries in node_modules/
+      - uses: Keerthivasan-Venkitajalam/vaultlint@v1
+        with:
+          only-changed: true
